@@ -86,7 +86,7 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     val_dataloader.batch_size=64 \
     val_dataloader.num_workers=4 \
     val_dataloader.shuffle=True \
-    training.num_epochs=40 \
+    training.num_epochs=200 \
     training.val_every=5 \
     training.checkpoint_every=5 \
     training.log_gradient_norm=true \
