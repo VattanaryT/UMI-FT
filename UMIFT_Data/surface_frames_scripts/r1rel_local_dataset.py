@@ -10,7 +10,13 @@ import numpy as np
 import zarr
 
 from fixb_r1rel_dataset import UmiFTDatasetR1RelFiltered
-from r1rel_local import action_local, obs_local, reset_query_carry, robot_index_at_rgb, set_query_carry
+from r1rel_local_convert import (
+    action_local,
+    obs_local,
+    reset_query_carry,
+    robot_index_at_rgb,
+    set_query_carry,
+)
 
 
 def _arm(sampler) -> None:

@@ -15,11 +15,11 @@
 # October r1rel-local, from scratch. Same recipe as
 # fixb_train_oct_v35_r1rel_odom_valtopk_klone.sbatch.
 # Positions are in the carried field frame. Rotation stays TCP-relative.
-# 40 epochs, batch 64, val and checkpoint every 5 epochs.
+# 200 epochs, batch 64, val and checkpoint every 5 epochs.
 # topk keeps the two lowest val_loss files:
 #   checkpoints/epoch=XXXX-val_loss=Y.YYY.ckpt
 # latest.ckpt is overwritten in place on those same epochs.
-# Epochs are 0..39, so the last save is epoch 35.
+# Epochs are 0..199, so the last save is epoch 195.
 # Code checkout is UMI-FT-r1rel_local. Do not point this at
 # UMI-FT-surface_frames.
 #
@@ -34,10 +34,11 @@ CKPT_HOST="${CKPT_HOST:-/gscratch/scrubbed/vtevy/training_outputs/oct_v35_h4s_od
 WANDB_ENV="${WANDB_ENV:-/gscratch/weirdlab/vtevy/wandb.env}"
 SCRIPTS="/opt/umift/UMIFT_Data/surface_frames_scripts"
 NORM_FILE="oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl"
-RUN_TITLE="oct-v35-h4s-r1rel-local_e40_bs64_valtopk_${SLURM_JOB_ID}"
+RUN_TITLE="oct-v35-h4s-r1rel-local_e200_bs64_valtopk_${SLURM_JOB_ID}"
 
 test -f "${SIF}"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/r1rel_local_dataset.py"
+test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/r1rel_local_convert.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/config/task/umift_oct_fixb_r1rel_local_h4s.yaml"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/${NORM_FILE}"
 test -d "${DATA_ROOT}/r1rel_local/acp_replay_buffer.zarr"
@@ -115,5 +116,5 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     task.sparse_obs_ultrawide_horizon=4 \
     logging.name="${RUN_TITLE}" \
     logging.group=oct_v35_h4s_odom_r1rel_local \
-    "logging.tags=[oct_v35_h4s,r1rel,r1rel_local,odom_corr,no_depth,l40s,e40,bs64,valtopk]" \
+    "logging.tags=[oct_v35_h4s,r1rel,r1rel_local,odom_corr,no_depth,l40s,e200,bs64,valtopk]" \
     "hydra.run.dir=/checkpoints/${RUN_TITLE}"
