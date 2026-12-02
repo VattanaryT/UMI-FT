@@ -8,7 +8,9 @@ training/eval scripts. Training stringer assets default to
 from __future__ import annotations
 
 import json
+import math
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -2381,6 +2383,267 @@ class MoldAwareRuntime:
         return target, vt
 
 
+def vt_clamp_enabled() -> bool:
+    """UMIFT_VT_CLAMP=1. Off leaves the virtual target and the stiffness matrix unchanged."""
+    return os.environ.get("UMIFT_VT_CLAMP", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def vt_clamp_limits_m() -> Tuple[float, float]:
+    """(max penetration past the surface, max tangential offset), both in meters."""
+    depth_mm = float(os.environ.get("UMIFT_VT_MAX_DEPTH_MM", "10"))
+    lateral_mm = float(os.environ.get("UMIFT_VT_MAX_LATERAL_MM", "10"))
+    return depth_mm / 1000.0, lateral_mm / 1000.0
+
+
+def vt_lateral_mode() -> str:
+    """``step`` scales VT−nominal. ``accum`` removes excess foot drift along t2."""
+    mode = os.environ.get("UMIFT_VT_LATERAL_MODE", "step").strip().lower()
+    return mode if mode in ("step", "accum") else "step"
+
+
+def vt_accum_limit_m() -> float:
+    return float(os.environ.get("UMIFT_VT_MAX_LATERAL_ACCUM_MM", "4")) / 1000.0
+
+
+def vt_max_hover_m() -> Optional[float]:
+    """How far outside the surface the virtual target may sit. Unset means no cap."""
+    raw = os.environ.get("UMIFT_VT_MAX_HOVER_MM", "").strip()
+    if raw == "":
+        return None
+    return float(raw) / 1000.0
+
+
+def vt_demo_path() -> str:
+    return os.environ.get("UMIFT_VT_DEMO_PATH", "").strip()
+
+
+def _per_step_lateral_m() -> float:
+    """Per-step tangential cap. In accum mode it stays off unless set explicitly."""
+    raw = os.environ.get("UMIFT_VT_MAX_LATERAL_MM", "").strip()
+    if vt_lateral_mode() == "accum":
+        if raw == "":
+            return 1.0e6
+        return float(raw) / 1000.0
+    if raw == "":
+        return 0.010
+    return float(raw) / 1000.0
+
+
+_ACCUM_LOWPASS_S = 2.0
+_accum_state = {"t2": None, "hist": [], "tree": None, "center": None, "loaded": False}
+
+
+def reset_lateral_accum() -> None:
+    """Drop the low-pass and the t2 sign. The demo centerline stays loaded."""
+    _accum_state["t2"] = None
+    _accum_state["hist"] = []
+
+
+def _demo_centerline():
+    if _accum_state["loaded"]:
+        return _accum_state["center"]
+    _accum_state["loaded"] = True
+    path = vt_demo_path()
+    if not path:
+        return None
+    center = np.asarray(np.load(path)["center_xyz"], dtype=np.float64).reshape(-1, 3)
+    from scipy.spatial import cKDTree
+
+    _accum_state["center"] = center
+    _accum_state["tree"] = cKDTree(center)
+    return center
+
+
+def _continuous_t2(rotation: np.ndarray) -> np.ndarray:
+    t2 = np.asarray(rotation, dtype=np.float64).reshape(3, 3)[:, 1].copy()
+    prev = _accum_state["t2"]
+    if prev is not None and float(np.dot(t2, prev)) < 0.0:
+        t2 *= -1.0
+    _accum_state["t2"] = t2
+    return t2
+
+
+def _accum_reference(foot: np.ndarray, now_s: float) -> np.ndarray:
+    """Demo centerline at the nearest progress, or a 2 s low-pass of this foot."""
+    center = _demo_centerline()
+    foot = np.asarray(foot, dtype=np.float64).reshape(3)
+    if center is not None:
+        _dist, index = _accum_state["tree"].query(foot, k=1)
+        return np.asarray(center[int(index)], dtype=np.float64)
+    hist = _accum_state["hist"]
+    hist.append((float(now_s), foot.copy()))
+    cutoff = float(now_s) - _ACCUM_LOWPASS_S
+    _accum_state["hist"] = [item for item in hist if item[0] >= cutoff]
+    return np.mean([item[1] for item in _accum_state["hist"]], axis=0)
+
+
+def _xyz_apply(xyz: np.ndarray, T: np.ndarray) -> np.ndarray:
+    pts = np.asarray(xyz, dtype=np.float64).reshape(-1, 3)
+    hom = np.concatenate([pts, np.ones((len(pts), 1), dtype=np.float64)], axis=1)
+    return (np.asarray(T, dtype=np.float64) @ hom.T).T[:, :3]
+
+
+def clamp_vt_positions(
+    nominal_xyz: np.ndarray,
+    vt_xyz: np.ndarray,
+    foot: np.ndarray,
+    normal: np.ndarray,
+    max_depth_m: float,
+    max_lateral_m: float,
+    max_hover_m: Optional[float] = None,
+) -> Tuple[np.ndarray, Dict[str, np.ndarray]]:
+    """Limit a virtual target in the frame of ``normal``.
+
+    ``normal`` is the outward surface normal at the nominal/reference point.
+    Depth is the penetration of the virtual target past the surface along that
+    normal (positive inside). Lateral is the tangential part of
+    (virtual target - nominal). An outside target is not pushed into the surface.
+    """
+    nominal = np.asarray(nominal_xyz, dtype=np.float64).reshape(-1, 3)
+    vt = np.asarray(vt_xyz, dtype=np.float64).reshape(-1, 3)
+    foot = np.asarray(foot, dtype=np.float64).reshape(-1, 3)
+    n = np.asarray(normal, dtype=np.float64).reshape(-1, 3)
+    n = n / np.clip(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9, None)
+
+    sd_raw = np.sum((vt - foot) * n, axis=1)
+    depth_raw = -sd_raw
+    sd_clamped = np.maximum(sd_raw, -float(max_depth_m))
+    if max_hover_m is not None:
+        sd_clamped = np.minimum(sd_clamped, float(max_hover_m))
+    vt = vt + (sd_clamped - sd_raw)[:, None] * n
+
+    delta = vt - nominal
+    along = np.sum(delta * n, axis=1, keepdims=True)
+    tangent = delta - along * n
+    lateral_raw = np.linalg.norm(tangent, axis=1)
+    scale = np.ones(len(vt), dtype=np.float64)
+    over = lateral_raw > float(max_lateral_m)
+    scale[over] = float(max_lateral_m) / np.maximum(lateral_raw[over], 1e-12)
+    tangent = tangent * scale[:, None]
+    vt = nominal + along * n + tangent
+
+    sd_out = np.sum((vt - foot) * n, axis=1)
+    lateral_out = np.linalg.norm(tangent, axis=1)
+    hover_fired = np.zeros(len(vt), dtype=bool)
+    if max_hover_m is not None:
+        hover_fired = sd_raw > float(max_hover_m) + 1e-9
+    fired = (depth_raw > float(max_depth_m) + 1e-6) | (lateral_raw > float(max_lateral_m) + 1e-9) | hover_fired
+    report = {
+        "vt_depth_raw_m": depth_raw.astype(np.float64),
+        "vt_depth_clamped_m": (-sd_out).astype(np.float64),
+        "vt_lateral_raw_m": lateral_raw.astype(np.float64),
+        "vt_lateral_clamped_m": lateral_out.astype(np.float64),
+        "vt_clamp_fired": fired.astype(np.uint8),
+    }
+    return vt, report
+
+
+def clamp_virtual_target_xyz(
+    runtime: "MoldAwareRuntime",
+    nominal_xyz_base: np.ndarray,
+    vt_xyz_base: np.ndarray,
+    T_fixture_from_base: np.ndarray,
+) -> Tuple[np.ndarray, Dict[str, np.ndarray]]:
+    """Clamp virtual-target positions. Inputs and the returned xyz are right-base.
+
+    The surface is queried at the nominal point, independently of the TCP and of
+    the virtual target. Rotation is not touched.
+    """
+    T = np.asarray(T_fixture_from_base, dtype=np.float64)
+    nominal_fix = _xyz_apply(nominal_xyz_base, T)
+    vt_fix = _xyz_apply(vt_xyz_base, T)
+    query = runtime.field.query(nominal_fix)
+    foot = np.asarray(query["x_s"], dtype=np.float64).reshape(-1, 3)
+    frames = np.asarray(query["R"], dtype=np.float64).reshape(-1, 3, 3)
+    normal = np.asarray(runtime._outward_normal(frames), dtype=np.float64).reshape(-1, 3)
+    max_depth_m, _default_lateral_m = vt_clamp_limits_m()
+    vt_fix, report = clamp_vt_positions(
+        nominal_fix,
+        vt_fix,
+        foot,
+        normal,
+        max_depth_m,
+        _per_step_lateral_m(),
+        vt_max_hover_m(),
+    )
+    return _xyz_apply(vt_fix, np.linalg.inv(T)), report
+
+
+def apply_accum_t2_shift(
+    runtime: "MoldAwareRuntime",
+    nominal_xyz_fix: np.ndarray,
+    vt_xyz_fix: np.ndarray,
+    measured_xyz_fix: np.ndarray,
+    now_s: float,
+) -> Tuple[np.ndarray, np.ndarray, Dict[str, np.ndarray]]:
+    """Shift nominal and virtual target by the excess foot drift along t2.
+
+    Drift is the measured foot minus the demo path at the same progress, or
+    minus a 2 s low-pass of the foot when no demo path is loaded. Along-track
+    and normal components are unchanged, and the nominal-to-virtual offset is
+    unchanged. All positions are fixture-frame.
+    """
+    nominal = np.asarray(nominal_xyz_fix, dtype=np.float64).reshape(-1, 3).copy()
+    vt = np.asarray(vt_xyz_fix, dtype=np.float64).reshape(-1, 3).copy()
+    measured = np.asarray(measured_xyz_fix, dtype=np.float64).reshape(3)
+    foot = np.asarray(runtime.field.project(measured.reshape(1, 3)), dtype=np.float64).reshape(3)
+    rotation = np.asarray(runtime.field.query(foot.reshape(1, 3))["R"], dtype=np.float64).reshape(3, 3)
+    t2 = _continuous_t2(rotation)
+    ref = _accum_reference(foot, float(now_s))
+    drift = float(np.dot(foot - ref, t2))
+    limit = vt_accum_limit_m()
+    excess = 0.0
+    if abs(drift) > limit:
+        excess = drift - math.copysign(limit, drift)
+    shift = -excess * t2
+    n = len(vt)
+    report = {
+        "vt_accum_drift_m": np.full(n, drift, dtype=np.float64),
+        "vt_accum_excess_m": np.full(n, excess, dtype=np.float64),
+        "vt_accum_fired": np.full(n, 1 if abs(excess) > 1e-9 else 0, dtype=np.uint8),
+    }
+    if abs(excess) <= 1e-9:
+        return nominal, vt, report
+    return nominal + shift, vt + shift, report
+
+
+def clamp_command_xyz(
+    runtime: "MoldAwareRuntime",
+    nominal_xyz_base: np.ndarray,
+    vt_xyz_base: np.ndarray,
+    T_fixture_from_base: np.ndarray,
+    measured_pose7: np.ndarray,
+    now_s: Optional[float] = None,
+) -> Tuple[np.ndarray, np.ndarray, Dict[str, np.ndarray]]:
+    """Depth clamp, then either the per-step lateral cap or the accum t2 shift.
+
+    Returns nominal xyz, virtual-target xyz, and the report. All three xyz
+    arrays are right-base. Accum mode moves both poses by the same t2 vector.
+    """
+    nominal_base = np.asarray(nominal_xyz_base, dtype=np.float64).reshape(-1, 3)
+    vt_base, report = clamp_virtual_target_xyz(
+        runtime, nominal_base, vt_xyz_base, T_fixture_from_base
+    )
+    if vt_lateral_mode() != "accum":
+        return nominal_base.copy(), vt_base, report
+    T = np.asarray(T_fixture_from_base, dtype=np.float64)
+    T_inv = np.linalg.inv(T)
+    measured = np.asarray(measured_pose7, dtype=np.float64).reshape(7)[:3]
+    nominal_fix, vt_fix, accum = apply_accum_t2_shift(
+        runtime,
+        _xyz_apply(nominal_base, T),
+        _xyz_apply(vt_base, T),
+        _xyz_apply(measured, T),
+        time.monotonic() if now_s is None else float(now_s),
+    )
+    report = dict(report)
+    report.update(accum)
+    report["vt_clamp_fired"] = np.asarray(report["vt_clamp_fired"], dtype=np.uint8) | accum[
+        "vt_accum_fired"
+    ]
+    return _xyz_apply(nominal_fix, T_inv), _xyz_apply(vt_fix, T_inv), report
+
+
 def compliance_command(
     nominal_se3: np.ndarray,
     virtual_se3: np.ndarray,
@@ -2537,4 +2800,30 @@ def rebuild_hist_stiffness(
             float(k_c[i]) - HIST_OFF_AXIS_N_PER_M
         ) * np.outer(axis, axis)
         packed[:, 6 * i : 6 * i + 6] = block
+    return packed
+
+
+def stiffness_after_vt_clamp(
+    nominal_pose7: np.ndarray,
+    vt_pose7: np.ndarray,
+    press_k,
+    measured_pose7: np.ndarray,
+) -> np.ndarray:
+    """6x6 after a fired virtual-target clamp.
+
+    With UMIFT_HIST_STIFFNESS=1 this is the hist recipe: 3000 N/m perpendicular
+    to the clamped nominal-to-virtual axis, rotation [100, 20, 20] Nm/rad, in
+    the commanded virtual target's tool frame. Otherwise the original assembly
+    (5000 N/m, 100 Nm/rad) in the measured tool frame.
+    """
+    if hist_stiffness_enabled():
+        return rebuild_hist_stiffness(nominal_pose7, vt_pose7, press_k)
+    from PyriteUtility.spatial_math import spatial_utilities as su
+
+    _, _, packed, _, _ = compliance_command(
+        su.pose7_to_SE3(np.asarray(nominal_pose7, dtype=np.float64)),
+        su.pose7_to_SE3(np.asarray(vt_pose7, dtype=np.float64)),
+        np.asarray(press_k, dtype=np.float64).reshape(-1),
+        np.asarray(measured_pose7, dtype=np.float64).reshape(7),
+    )
     return packed

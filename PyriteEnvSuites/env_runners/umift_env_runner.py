@@ -1228,6 +1228,93 @@ def log_raw_vision_to_obs_inference(obs_inference, obs_raw: dict, robot_id: int)
                 )
 
 
+def _vt_clamp_applies(mold_runtime, r4vt: bool, mold_run_type: str) -> bool:
+    """Both r1rel runners. r4 decode keeps its own virtual target."""
+    if mold_runtime is None or r4vt or mold_run_type != "r1_world_world":
+        return False
+    from mold_aware_runtime import vt_clamp_enabled
+
+    return bool(vt_clamp_enabled())
+
+
+def _clamp_vt_se3(mold_runtime, nominal_se3, vt_se3, T_fixture_from_base):
+    from mold_aware_runtime import clamp_virtual_target_xyz
+
+    vt = np.array(vt_se3, copy=True, dtype=np.float64)
+    clamped, report = clamp_virtual_target_xyz(
+        mold_runtime, nominal_se3[:, :3, 3], vt[:, :3, 3], T_fixture_from_base
+    )
+    vt[:, :3, 3] = clamped
+    return vt, report
+
+
+def _clamp_sent_vt(
+    mold_runtime,
+    nominal_pose7,
+    vt_pose7,
+    stiffness_6x6n,
+    measured_pose7,
+    T_fixture_from_base,
+):
+    """Clamp the executed virtual target. Rebuild K only when a step moved."""
+    from mold_aware_runtime import clamp_command_xyz, stiffness_after_vt_clamp
+
+    nominal = np.array(nominal_pose7, copy=True, dtype=np.float64)
+    vt = np.array(vt_pose7, copy=True, dtype=np.float64)
+    nominal_xyz, clamped, report = clamp_command_xyz(
+        mold_runtime,
+        nominal[:, :3],
+        vt[:, :3],
+        T_fixture_from_base,
+        measured_pose7,
+    )
+    nominal[:, :3] = nominal_xyz
+    vt[:, :3] = clamped
+    if not np.any(report["vt_clamp_fired"]):
+        return nominal, vt, stiffness_6x6n, report
+    # Accum shifts both poses equally, so the stiffness axis is unchanged.
+    accum_only = "vt_accum_fired" in report and not np.any(
+        np.asarray(report["vt_clamp_fired"]) & ~np.asarray(report["vt_accum_fired"])
+    )
+    if accum_only:
+        return nominal, vt, stiffness_6x6n, report
+    mats = _stiffness_6x6n_to_per_step(stiffness_6x6n)
+    press_k = np.array(
+        [np.linalg.eigvalsh(np.asarray(M[:3, :3], dtype=np.float64))[0] for M in mats],
+        dtype=np.float64,
+    )
+    stiffness = stiffness_after_vt_clamp(
+        nominal,
+        vt,
+        press_k,
+        np.asarray(measured_pose7, dtype=np.float64).reshape(7),
+    )
+    return nominal, vt, stiffness, report
+
+
+def _print_vt_clamp(report: dict) -> None:
+    fired = np.asarray(report["vt_clamp_fired"])
+    n_fired = int(np.sum(fired))
+    if n_fired == 0:
+        return
+    print(
+        "[vt-clamp] "
+        f"fired {n_fired}/{len(fired)} "
+        f"depth {float(np.max(report['vt_depth_raw_m'])) * 1000:.0f}"
+        f"->{float(np.max(report['vt_depth_clamped_m'])) * 1000:.0f} mm "
+        f"lateral {float(np.max(report['vt_lateral_raw_m'])) * 1000:.0f}"
+        f"->{float(np.max(report['vt_lateral_clamped_m'])) * 1000:.0f} mm"
+        + (
+            ""
+            if "vt_accum_drift_m" not in report
+            else (
+                f" accum {float(report['vt_accum_drift_m'][0]) * 1000:.1f} mm"
+                f" excess {float(report['vt_accum_excess_m'][0]) * 1000:.1f} mm"
+            )
+        )
+    )
+
+
 def log_horizon(
     log,
     horizon_count: int,
@@ -1246,6 +1333,8 @@ def log_horizon(
     log_policy_vision: bool,
     scan_encoder_stats: Optional[dict] = None,
     stiffness_trace: Optional[dict] = None,
+    vt_clamp_report: Optional[dict] = None,
+    raw_action: Optional[np.ndarray] = None,
 ) -> None:
     """Write one MPC horizon to the episode control log (executed slice only)."""
     horizon_log = log.create_group(f"horizon_{horizon_count}")
@@ -1275,6 +1364,30 @@ def log_horizon(
             write_stiffness_trace(
                 action_log, robot_id, raw_k[:exe], floored_k[:exe]
             )
+        report = None if vt_clamp_report is None else vt_clamp_report.get(robot_id)
+        if report is not None:
+            for name in (
+                "vt_depth_raw_m",
+                "vt_depth_clamped_m",
+                "vt_lateral_raw_m",
+                "vt_lateral_clamped_m",
+                "vt_clamp_fired",
+                "vt_accum_drift_m",
+                "vt_accum_excess_m",
+                "vt_accum_fired",
+            ):
+                if name not in report:
+                    continue
+                action_log.create_dataset(name, data=np.asarray(report[name])[:exe])
+        if os.environ.get("UMIFT_FOLLOW_JUMP_GUARD", "").strip() == "1":
+            from r1rel_local import follow_jump_report
+
+            rejected, jump_deg = follow_jump_report()
+            action_log.create_dataset("follow_jump_rejected", data=np.array([rejected], dtype=np.uint8))
+            action_log.create_dataset("follow_jump_deg", data=np.array([jump_deg], dtype=np.float64))
+    raw = None if raw_action is None else np.asarray(raw_action)
+    if raw is not None and raw.ndim == 2 and raw.shape[-1] == 21:
+        action_log.create_dataset("raw_action21", data=raw.astype(np.float32))
     action_log.create_dataset(
         "timestamps_s",
         data=timestamps[:exe] + action_start_time_s,
@@ -1501,6 +1614,9 @@ def main():
         "record_rollout_cameras": True,
         "orbbec_v4l_device": DEFAULT_ORBBEC_V4L,
     }
+    _mold_field = os.environ.get("UMIFT_MOLD_FIELD", "").strip()
+    if _mold_field:
+        control_para["mold_aware_field_npz"] = _mold_field
     if os.environ.get("UMIFT_MAX_DURATION_S", "").strip():
         control_para["max_duration_s"] = float(os.environ["UMIFT_MAX_DURATION_S"])
     # Default stays 6. --exec-horizon N sets this for one run.
@@ -1693,6 +1809,44 @@ def main():
             f"[mold] enabled run_type={mold_run_type} dry_run={mold_runtime.dry_run} "
             f"field={control_para['mold_aware_field_npz']}"
         )
+        if _vt_clamp_applies(mold_runtime, r4vt, mold_run_type):
+            from mold_aware_runtime import (
+                vt_accum_limit_m,
+                vt_clamp_limits_m,
+                vt_demo_path,
+                vt_lateral_mode,
+                vt_max_hover_m,
+            )
+
+            _depth_m, _lateral_m = vt_clamp_limits_m()
+            _hover = vt_max_hover_m()
+            _hover_txt = "" if _hover is None else f" hover={_hover * 1000:.1f} mm"
+            if vt_lateral_mode() == "accum":
+                _step = os.environ.get("UMIFT_VT_MAX_LATERAL_MM", "").strip()
+                _demo = vt_demo_path()
+                print(
+                    f"[vt-clamp] on depth={_depth_m * 1000:.1f} mm "
+                    f"lateral={'off' if _step == '' else _step + ' mm'} "
+                    f"mode=accum accum={vt_accum_limit_m() * 1000:.1f} mm "
+                    f"{'demo=' + _demo if _demo else 'lowpass=2s'}"
+                    f"{_hover_txt}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[vt-clamp] on depth={_depth_m * 1000:.1f} mm "
+                    f"lateral={_lateral_m * 1000:.1f} mm{_hover_txt}"
+                )
+        if os.environ.get("UMIFT_FOLLOW_JUMP_GUARD", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        ):
+            print(
+                "[follow-jump] on max_step="
+                f"{os.environ.get('UMIFT_FOLLOW_MAX_STEP_DEG', '10')} deg hop=15 mm"
+            )
         _side = Path(control_para["mold_aware_field_npz"]).with_name(
             "fixb_smooth_frames.npz"
         )
@@ -2176,9 +2330,17 @@ def main():
     from mold_aware_runtime import hist_stiffness_enabled
 
     if hist_stiffness_enabled():
+        from mold_aware_runtime import vt_clamp_enabled
+
+        clamp_note = (
+            "; a fired VT clamp rebuilds this same matrix"
+            if vt_clamp_enabled()
+            else ""
+        )
         print(
             "[stiffness] hist rebuild on: tangential 3000 N/m, "
             "rot [100, 20, 20] Nm/rad, axis from the blended target"
+            f"{clamp_note}"
         )
     else:
         print("[stiffness] hist rebuild off")
@@ -2532,6 +2694,13 @@ def main():
 
         log = None
         horizon_count = 0
+        if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
+            from r1rel_local import reset_online_carry
+
+            reset_online_carry()
+            from mold_aware_runtime import reset_lateral_accum
+
+            reset_lateral_accum()
         episode_ts = int(time.time())
         if gt_replay is not None:
             rollout_id = gt_replay_rollout_id(gt_replay.episode, episode_ts)
@@ -2791,12 +2960,24 @@ def main():
                     ]
             from mold_aware_runtime import align_obs_to_image
 
+            # Keep the poses that are newer than the image. The packer smooth
+            # needs that half-window, and align_obs trims them away.
+            _r1_pose = _r1_time = None
+            if os.environ.get("UMIFT_R1REL_LOCAL") == "1" and "ts_pose_fb_0" in obs_raw:
+                _r1_pose = np.asarray(obs_raw["ts_pose_fb_0"], dtype=np.float64).copy()
+                _r1_time = np.asarray(obs_raw["robot_time_stamps_0"], dtype=np.float64).copy()
             align_report = align_obs_to_image(
                 obs_raw,
                 id_list,
                 hardware_now_s=env.current_hardware_time_s,
                 wall_now_s=time.time(),
             )
+            if _r1_pose is not None:
+                from r1rel_local import ingest_base_poses, set_packer_query_time
+
+                ingest_base_poses(_r1_pose, _r1_time, obs_raw.get("rgb_time_stamps_0"))
+                if "robot_time_stamps_0" in obs_raw and len(obs_raw["robot_time_stamps_0"]):
+                    set_packer_query_time(float(np.asarray(obs_raw["robot_time_stamps_0"]).reshape(-1)[-1]))
             if align_report is not None and align_report.get("pose_ms") is not None:
                 wrench_ms = align_report["wrench_ms"]
                 wrench_txt = "n/a" if wrench_ms is None else f"{wrench_ms:.1f} ms"
@@ -3383,6 +3564,14 @@ def main():
 
             floored_by_id = {}
             for id in id_list:
+                vt_for_k = action_sparse_vt_mats[id]
+                if _vt_clamp_applies(mold_runtime, r4vt, mold_run_type):
+                    vt_for_k, _ = _clamp_vt_se3(
+                        mold_runtime,
+                        action_sparse_target_mats[id],
+                        action_sparse_vt_mats[id],
+                        mold_T_fixture_from_base,
+                    )
                 (
                     outputs_ts_nominal_targets[id],
                     outputs_ts_targets[id],
@@ -3391,7 +3580,7 @@ def main():
                     floored_k,
                 ) = compliance_command(
                     action_sparse_target_mats[id],
-                    action_sparse_vt_mats[id],
+                    vt_for_k,
                     None if action_stiffnesses is None else action_stiffnesses[id],
                     obs_raw[f"ts_pose_fb_{id}"][-1],
                     stiffness_floor=stiffness_floor,
@@ -3629,6 +3818,22 @@ def main():
                             outputs_ts_targets[id],
                             floored_by_id[id][:exec_h],
                         )
+            vt_clamp_report = {}
+            if _vt_clamp_applies(mold_runtime, r4vt, mold_run_type):
+                for id in id_list:
+                    clamped_nominal, clamped_vt, clamped_k, report = _clamp_sent_vt(
+                        mold_runtime,
+                        outputs_ts_nominal_targets[id],
+                        outputs_ts_targets[id],
+                        outputs_ts_stiffnesses[id],
+                        obs_raw[f"ts_pose_fb_{id}"][-1],
+                        mold_T_fixture_from_base,
+                    )
+                    outputs_ts_nominal_targets[id] = clamped_nominal
+                    outputs_ts_targets[id] = clamped_vt
+                    outputs_ts_stiffnesses[id] = clamped_k
+                    vt_clamp_report[id] = report
+                    _print_vt_clamp(report)
             timestamps = timestamps[:exec_h]
             for id in id_list:
                 raw_k, floored_k = stiffness_trace[id]
@@ -3658,6 +3863,8 @@ def main():
                     log_policy_vision=control_para["log_policy_vision"],
                     scan_encoder_stats=scan_encoder_stats,
                     stiffness_trace=stiffness_trace,
+                    vt_clamp_report=vt_clamp_report,
+                    raw_action=getattr(controller, "last_raw_action", None),
                 )
                 if gt_replay is not None:
                     exe = min(exec_h, outputs_ts_targets[0].shape[0])

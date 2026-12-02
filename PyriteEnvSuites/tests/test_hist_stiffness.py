@@ -6,7 +6,11 @@ from PyriteUtility.planning_control.temporal_ensemble import (
     PoseChunkEnsembler,
     blend_pose_chunk,
 )
-from mold_aware_runtime import hist_stiffness_enabled, rebuild_hist_stiffness
+from mold_aware_runtime import (
+    hist_stiffness_enabled,
+    rebuild_hist_stiffness,
+    stiffness_after_vt_clamp,
+)
 
 
 def _pose(xyz, quat=(1.0, 0.0, 0.0, 0.0)):
@@ -94,3 +98,19 @@ def test_scalar_blend_does_not_tilt_the_axis():
     pure = _trans_eigs(rebuilt, 0)
     assert pure[2] - pure[1] < 1e-6
     assert np.allclose(pure[1:], [3000.0, 3000.0])
+
+
+def test_fired_clamp_keeps_the_hist_recipe_when_both_are_on(monkeypatch):
+    nominal = _pose((0.0, 0.0, 0.0))
+    virtual = _pose((0.004, 0.0, -0.010))
+    measured = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+    monkeypatch.setenv("UMIFT_HIST_STIFFNESS", "1")
+    packed = stiffness_after_vt_clamp(nominal, virtual, [200.0], measured)
+    assert np.allclose(_trans_eigs(packed, 0), [200.0, 3000.0, 3000.0])
+    rot = np.sort(np.linalg.eigvalsh(packed[:, :6][3:, 3:]))
+    assert np.allclose(rot, [20.0, 20.0, 100.0])
+    monkeypatch.delenv("UMIFT_HIST_STIFFNESS")
+    stock = stiffness_after_vt_clamp(nominal, virtual, [200.0], measured)
+    assert np.allclose(_trans_eigs(stock, 0), [200.0, 5000.0, 5000.0])
+    stock_rot = np.sort(np.linalg.eigvalsh(stock[:, :6][3:, 3:]))
+    assert np.allclose(stock_rot, [100.0, 100.0, 100.0])

@@ -128,6 +128,21 @@ _field = None
 def reset_online_carry() -> None:
     _online["R_carry"] = None
     _online["t"] = None
+    _packer["p"] = None
+    _packer["R_tcp"] = None
+    _packer["t"] = None
+    _packer["rgb"] = None
+    _packer["R_field"] = None
+    _packer["feet"] = None
+    _packer["R_follow"] = None
+    _packer["ready"] = 0
+    _packer["foot"] = None
+    _packer["sealed"] = False
+    _packer["query_t"] = None
+    _packer["committed_R"] = None
+    _packer["committed_foot"] = None
+    _packer["follow_jump_rejected"] = 0
+    _packer["follow_jump_deg"] = 0.0
 
 
 def online_carry(SE3, field_R):
@@ -144,6 +159,358 @@ def online_carry(SE3, field_R):
     return _online["R_carry"]
 
 
+# Pack-time foot, from fixb_labels_tracked.tracked_project before commit 2d98129.
+# Centered 0.1 s Savitzky-Golay, closest point, then repair an RGB interval whose
+# foot step exceeds the TCP step by more than 15 mm. The current tracked_project
+# calls track_foot instead, and that does not reproduce mold_R_field_0.
+_PACK_WINDOW_S = 0.1
+_PACK_HOP_M = 0.015
+_PACK_AHEAD_S = 0.05
+_JUMP_REJECT_M = 0.010
+_packer = {
+    "p": None,
+    "R_tcp": None,
+    "t": None,
+    "rgb": None,
+    "R_field": None,
+    "feet": None,
+    "R_follow": None,
+    "ready": 0,
+    "foot": None,
+    "sealed": False,
+    "committed_R": None,
+    "committed_foot": None,
+    "follow_jump_rejected": 0,
+    "follow_jump_deg": 0.0,
+}
+
+
+def _packer_field_frames(position, timestamps, rgb_times):
+    """Field frames written into ``mold_R_field_0`` by the October odom relabel.
+
+    ``position`` is the fixture TCP. The smooth is the centered 0.1 s
+    Savitzky-Golay. The foot is the closest point on the Poisson field mesh.
+    An RGB interval whose foot moves more than 15 mm farther than the TCP is
+    walked from the previous foot and reprojected.
+    """
+    from scipy.signal import savgol_filter
+
+    position = np.asarray(position, dtype=np.float64).reshape(-1, 3)
+    timestamps = np.asarray(timestamps, dtype=np.float64).reshape(-1)
+    if len(position) != len(timestamps):
+        raise RuntimeError(f"tcp {len(position)} != times {len(timestamps)}")
+    if len(position) == 0:
+        return np.zeros((0, 3, 3)), np.zeros((0, 3))
+    if len(position) < 2:
+        foot = _project_points(position)
+        return _field_query(position[0])[None], foot
+    dt = float(np.median(np.diff(timestamps)))
+    win = max(5, int(round(_PACK_WINDOW_S / max(dt, 1e-6))) | 1)
+    smoothed = position.copy() if len(position) <= win else savgol_filter(position, win, 2, axis=0)
+    foot = _project_points(smoothed)
+    rgb = np.asarray([] if rgb_times is None else rgb_times, dtype=np.float64).reshape(-1)
+    rgb = rgb[(rgb >= timestamps[0] - 1e-9) & (rgb <= timestamps[-1] + 1e-9)]
+    if len(rgb) >= 2:
+        ir = np.clip(np.searchsorted(timestamps, rgb), 0, len(position) - 1)
+        j1 = np.minimum(np.arange(len(ir)) + 1, len(ir) - 1)
+        excess = np.linalg.norm(foot[ir[j1]] - foot[ir], axis=1) - np.linalg.norm(
+            smoothed[ir[j1]] - smoothed[ir], axis=1
+        )
+        for k in np.flatnonzero(excess > _PACK_HOP_M):
+            a, b = int(ir[k]), int(ir[j1][k])
+            for i in range(a + 1, b + 1):
+                foot[i] = _project_points((foot[i - 1] + (smoothed[i] - smoothed[i - 1]))[None])[0]
+    return _frames_at_feet(foot), foot
+
+
+def packer_field_frames(position, timestamps, rgb_times):
+    frames, _foot = _packer_field_frames(position, timestamps, rgb_times)
+    return frames
+
+
+def _project_points(position):
+    return _mold_field().project(np.asarray(position, dtype=np.float64).reshape(-1, 3))
+
+
+def _frames_at_feet(foot):
+    return np.asarray(_mold_field().query(foot)["R"], dtype=np.float64).reshape(-1, 3, 3)
+
+
+def _mold_field():
+    global _field
+    if _field is None:
+        _field_query(np.zeros(3))
+    return _field
+
+
+def _ready_count(times, rgb, sealed):
+    """Samples whose centered window and next image are already in the buffer."""
+    count = len(times)
+    if sealed or count == 0:
+        return count
+    rgb = np.asarray([] if rgb is None else rgb, dtype=np.float64).reshape(-1)
+    if len(rgb) < 2:
+        return 0
+    times = np.asarray(times, dtype=np.float64).reshape(-1)
+    last = float(times[-1]) - _PACK_AHEAD_S
+    past = np.flatnonzero(times > last)
+    if len(past):
+        count = int(past[0])
+    if count == 0:
+        return 0
+    missing = np.flatnonzero(np.searchsorted(rgb, times[:count], side="right") >= len(rgb))
+    if len(missing):
+        return int(missing[0])
+    return count
+
+
+def packer_incremental_enabled() -> bool:
+    """UMIFT_PACKER_INCREMENTAL=1 keeps the frozen prefix and rebuilds the tail."""
+    return os.environ.get("UMIFT_PACKER_INCREMENTAL", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+# Savitzky-Golay is centered, and hop repair walks one RGB interval. Frames older
+# than this before the previous end stay put. The slice starts further back so
+# the kept samples see the same window a full rebuild would.
+_PACK_TAIL_KEEP_S = 0.08
+_PACK_TAIL_SLICE_S = 0.30
+_packer_incremental_announced = False
+
+
+def ingest_base_poses(pose7_base, robot_times, rgb_times) -> None:
+    """Append right-base TCP and rebuild the packer frames on the prefix seen so far."""
+    from fixb_labels import pose7_to_Rp
+    from PyriteConfig.tasks.umift.workcell_frames import load_workcell_extrinsics
+    from PyriteEnvSuites.env_runners.umift_env_runner import pose7_batch_to_fixture
+
+    pose7 = np.asarray(pose7_base, dtype=np.float64).reshape(-1, 7)
+    times = np.asarray(robot_times, dtype=np.float64).reshape(-1)
+    if len(pose7) != len(times) or len(pose7) == 0:
+        return
+    T = load_workcell_extrinsics().T_fixture_from_right_base
+    R_fix, p_fix = pose7_to_Rp(pose7_batch_to_fixture(pose7, T))
+    rgb = None if rgb_times is None else np.asarray(rgb_times, dtype=np.float64).reshape(-1)
+    if _packer["p"] is None:
+        keep = np.ones(len(times), dtype=bool)
+        keep[1:] = np.diff(times) > 1e-6
+        _packer["p"] = p_fix[keep]
+        _packer["R_tcp"] = R_fix[keep]
+        _packer["t"] = times[keep]
+        _packer["rgb"] = rgb
+    else:
+        new = times > float(_packer["t"][-1]) + 1e-6
+        if np.any(new):
+            _packer["p"] = np.concatenate([_packer["p"], p_fix[new]])
+            _packer["R_tcp"] = np.concatenate([_packer["R_tcp"], R_fix[new]])
+            _packer["t"] = np.concatenate([_packer["t"], times[new]])
+        if rgb is not None:
+            _packer["rgb"] = rgb
+    _rebuild_packer(seal=False)
+
+
+def seal_packer() -> None:
+    """The recording has ended, so the centered window at the tail is final."""
+    if _packer["p"] is None:
+        return
+    _packer["sealed"] = True
+    _rebuild_packer(seal=True)
+
+
+def hold_field_jumps(frames, feet, max_step_deg=10.0, max_hop_m=_PACK_HOP_M):
+    """Repeat the previous field frame when one sample spins or the foot hops."""
+    state = {}
+    out = np.empty_like(frames)
+    flags = np.zeros(len(frames), dtype=np.uint8)
+    degs = np.zeros(len(frames), dtype=np.float64)
+    for i in range(len(frames)):
+        out[i] = commit_follow(frames[i], feet[i], state, max_step_deg, max_hop_m)
+        flags[i] = state["rejected"]
+        degs[i] = state["deg"]
+    return out, flags, degs
+
+
+def _store_packer(frames, feet, follow, times, seal: bool) -> None:
+    _packer["R_field"] = frames
+    _packer["feet"] = feet
+    _packer["R_follow"] = follow
+    _packer["ready"] = _ready_count(times, _packer["rgb"], seal or _packer["sealed"])
+
+
+def _rebuild_packer_full(times, seal: bool) -> None:
+    frames, feet = _packer_field_frames(_packer["p"], times, _packer["rgb"])
+    follow = follow_frames(frames, times, _packer["R_tcp"][0], FOLLOW_OMEGA_DEG_S)
+    _store_packer(frames, feet, follow, times, seal)
+
+
+def _rebuild_packer_tail(times, seal: bool) -> None:
+    """Recompute field frames and the follow integral on the newest slice only.
+
+    ``follow_frames`` is a causal loop from the first TCP, so a full rebuild is
+    linear in the episode. The prefix follow is already that integral. The
+    centered smooth and the hop repair only revise the last window.
+    """
+    global _packer_incremental_announced
+    prev = _packer["R_follow"]
+    prev_n = len(prev)
+    anchor = float(times[min(prev_n, len(times)) - 1])
+    start = int(np.searchsorted(times, anchor - _PACK_TAIL_SLICE_S))
+    replace = int(np.searchsorted(times, anchor - _PACK_TAIL_KEEP_S))
+    replace = max(replace, start + 1)
+    replace = min(replace, prev_n)
+    if start >= len(times) - 2 or replace < 1 or replace >= len(times):
+        _rebuild_packer_full(times, seal)
+        return
+    if not _packer_incremental_announced:
+        print("[packer] incremental tail rebuild on", flush=True)
+        _packer_incremental_announced = True
+    frames_s, feet_s = _packer_field_frames(_packer["p"][start:], times[start:], _packer["rgb"])
+    rel = replace - start
+    frames = np.concatenate([_packer["R_field"][:replace], frames_s[rel:]], axis=0)
+    feet = np.concatenate([_packer["feet"][:replace], feet_s[rel:]], axis=0)
+    tail = follow_frames(
+        frames[replace - 1 :],
+        times[replace - 1 :],
+        prev[replace - 1],
+        FOLLOW_OMEGA_DEG_S,
+    )
+    follow = np.concatenate([prev[:replace], tail[1:]], axis=0)
+    _store_packer(frames, feet, follow, times, seal)
+
+
+def _rebuild_packer(seal: bool) -> None:
+    times = _packer["t"]
+    prev = _packer["R_follow"]
+    long_enough = (
+        prev is not None
+        and len(prev) > 50
+        and float(times[-1] - times[0]) > _PACK_TAIL_SLICE_S + 0.05
+    )
+    if packer_incremental_enabled() and long_enough:
+        _rebuild_packer_tail(times, seal)
+        return
+    _rebuild_packer_full(times, seal)
+
+
+def set_packer_query_time(timestamp_s: float) -> None:
+    """Robot time of the TCP about to be decoded. The follow is the packer frame at that time."""
+    _packer["query_t"] = float(timestamp_s)
+
+
+def _geodesic_deg(a, b) -> float:
+    rel = np.asarray(a, dtype=np.float64).T @ np.asarray(b, dtype=np.float64)
+    c = float(np.clip((np.trace(rel) - 1.0) * 0.5, -1.0, 1.0))
+    return float(np.degrees(np.arccos(c)))
+
+
+def follow_jump_guard_on() -> bool:
+    return os.environ.get("UMIFT_FOLLOW_JUMP_GUARD", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def follow_max_step_deg() -> float:
+    return float(os.environ.get("UMIFT_FOLLOW_MAX_STEP_DEG", "10"))
+
+
+def commit_follow(candidate_R, candidate_foot, state, max_step_deg=10.0, max_hop_m=_PACK_HOP_M):
+    """Keep the previous frame when this one spins or the foot hops.
+
+    Returns the frame to use. ``state`` gains rejected=1 and deg=the raw angle
+    when the candidate is dropped. The first frame is always kept.
+    """
+    prev_R = state.get("R")
+    prev_x = state.get("foot")
+    ang = 0.0 if prev_R is None else _geodesic_deg(prev_R, candidate_R)
+    hop = 0.0 if prev_x is None else float(np.linalg.norm(np.asarray(candidate_foot) - prev_x))
+    if prev_R is not None and (ang > float(max_step_deg) or hop > float(max_hop_m)):
+        state["rejected"] = 1
+        state["deg"] = ang
+        return prev_R
+    state["R"] = np.array(candidate_R, copy=True)
+    state["foot"] = None if candidate_foot is None else np.array(candidate_foot, copy=True)
+    state["rejected"] = 0
+    state["deg"] = ang
+    return state["R"]
+
+
+def follow_jump_report():
+    """(rejected, raw angle deg) from the last lookup. Zero when the guard is off."""
+    return int(_packer.get("follow_jump_rejected") or 0), float(_packer.get("follow_jump_deg") or 0.0)
+
+
+def _commit_lookup(R, foot):
+    state = {
+        "R": _packer["committed_R"],
+        "foot": _packer["committed_foot"],
+    }
+    out = commit_follow(R, foot, state, follow_max_step_deg(), _PACK_HOP_M)
+    _packer["committed_R"] = state.get("R")
+    _packer["committed_foot"] = state.get("foot")
+    return out, int(state.get("rejected") or 0), float(state.get("deg") or 0.0)
+
+
+def _guard_follow_to(index):
+    """One commit per lookup. A sample-to-sample cap never fires: the follow is rate limited."""
+    candidate = _packer["R_follow"][index]
+    if not follow_jump_guard_on():
+        return candidate
+    foot = None if _packer["feet"] is None else _packer["feet"][index]
+    kept, flag, deg = _commit_lookup(candidate, foot)
+    _packer["follow_jump_rejected"] = flag
+    _packer["follow_jump_deg"] = deg
+    if flag:
+        print(f"[follow-jump] rejected angle {deg:.1f} deg max {follow_max_step_deg():.1f}")
+    return kept
+
+
+def _lookup_follow(p_fix, R_tcp):
+    """Packer follow at the query time, else the latest ready frame, else a 10 mm jump hold."""
+    if _packer["R_follow"] is not None and int(_packer["ready"]) > 0:
+        times = _packer["t"]
+        ready = int(_packer["ready"])
+        query_t = _packer["query_t"]
+        if query_t is None:
+            index = ready - 1
+        else:
+            index = int(np.searchsorted(times[:ready], float(query_t)))
+            index = min(max(index, 0), ready - 1)
+            if index > 0 and abs(float(times[index]) - float(query_t)) > abs(float(times[index - 1]) - float(query_t)):
+                index -= 1
+        return _guard_follow_to(index)
+    held = _hold_near_foot(p_fix, R_tcp)
+    if not follow_jump_guard_on():
+        return held
+    foot = None if _packer["foot"] is None else _packer["foot"]["x"]
+    kept, rejected, deg = _commit_lookup(held, foot)
+    _packer["follow_jump_rejected"] = rejected
+    _packer["follow_jump_deg"] = deg
+    if rejected:
+        print(f"[follow-jump] rejected angle {deg:.1f} deg max {follow_max_step_deg():.1f}")
+    return kept
+
+
+def _hold_near_foot(p_fix, R_tcp):
+    """Reject a closest-point foot that jumps more than 10 mm past the tool step."""
+    p_fix = np.asarray(p_fix, dtype=np.float64).reshape(3)
+    free_R = _field_query(p_fix)
+    foot = _project_points(p_fix[None])[0]
+    prev = _packer["foot"]
+    if prev is None:
+        _packer["foot"] = {"p": p_fix.copy(), "x": foot.copy(), "R": free_R.copy()}
+        return free_R
+    jump = float(np.linalg.norm(foot - prev["x"]))
+    allowed = float(np.linalg.norm(p_fix - prev["p"])) + _JUMP_REJECT_M
+    if jump > allowed:
+        return prev["R"]
+    prev["p"] = p_fix.copy()
+    prev["x"] = foot.copy()
+    prev["R"] = free_R.copy()
+    return free_R
+
+
 def _field_query(p):
     global _field
     if _field is None:
@@ -151,24 +518,55 @@ def _field_query(p):
 
         from fixb_field import FixBMoldField
 
-        path = os.environ.get(
-            "UMIFT_R1REL_LOCAL_FIELD",
-            "/mnt/data/umidata/ft/mold_aware_datasets/"
-            "stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz",
+        path = (
+            os.environ.get("UMIFT_R1REL_LOCAL_FIELD", "").strip()
+            or os.environ.get("UMIFT_MOLD_FIELD", "").strip()
+            or (
+                "/mnt/data/umidata/ft/mold_aware_datasets/"
+                "stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz"
+            )
         )
         _field = FixBMoldField(Path(path))
     geom = _field.query(np.asarray(p, dtype=np.float64).reshape(3))
     return np.asarray(geom["R"], dtype=np.float64).reshape(3, 3)
 
 
+def _follow_in_base(SE3_base: np.ndarray) -> np.ndarray:
+    """Follow the field in the fixture frame, then return that rotation in right-base.
+
+    Uses the same ``pose7_batch_to_fixture`` / ``se3_batch_fixture_to_base`` pair
+    as the mold-geom fill. The live TCP arrives in right-base.
+    """
+    from fixb_labels import Rp_to_pose7, pose7_to_Rp
+    from PyriteConfig.tasks.umift.workcell_frames import load_workcell_extrinsics
+    from PyriteEnvSuites.env_runners.umift_env_runner import (
+        pose7_batch_to_fixture,
+        se3_batch_fixture_to_base,
+    )
+
+    T = load_workcell_extrinsics().T_fixture_from_right_base
+    pose7 = Rp_to_pose7(SE3_base[:3, :3][None], SE3_base[:3, 3][None])
+    R_fix, p_fix = pose7_to_Rp(pose7_batch_to_fixture(pose7, T))
+    R_follow_fix = _lookup_follow(p_fix[0], R_fix[0])
+    R_base, _p = se3_batch_fixture_to_base(
+        np.asarray(R_follow_fix, dtype=np.float64).reshape(1, 3, 3),
+        p_fix,
+        T,
+    )
+    return R_base[0]
+
+
 def action21_postprocess_local(action, current_SE3, id_list, fix_orientation=False):
-    """Drop-in postprocess. Flag off, or a carry frame equal to the TCP, is the stock function."""
+    """Drop-in postprocess. Flag off, or a carry frame equal to the TCP, is the stock function.
+
+    The field query and the follow run in the fixture frame. ``to_global`` still
+    sees the right-base TCP, so the follow rotation is mapped back first.
+    """
     if os.environ.get("UMIFT_R1REL_LOCAL") != "1":
         return _STOCK_POSTPROCESS(action, current_SE3, id_list, fix_orientation)
     arm = int(id_list[0])
-    SE3 = current_SE3[arm]
-    R_carry = online_carry(SE3, _field_query(SE3[:3, 3]))
-    return to_global(action, current_SE3, id_list, R_carry, fix_orientation)
+    SE3 = np.asarray(current_SE3[arm], dtype=np.float64).reshape(4, 4)
+    return to_global(action, current_SE3, id_list, _follow_in_base(SE3), fix_orientation)
 
 
 def install_postprocess():

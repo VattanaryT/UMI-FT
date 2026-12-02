@@ -20,8 +20,10 @@ from PyriteConfig.tasks.umift.umift_type_conversions import (
 )
 from r1rel_local import (
     action21_postprocess_local,
+    commit_follow,
     follow_frames,
     follow_step,
+    hold_field_jumps,
     install_postprocess,
     local_action,
     rebase_eef_pos,
@@ -145,6 +147,33 @@ def test_r1rel_global_path_is_bit_identical():
         assert np.array_equal(via_module[1][0], plain[1][0])
     finally:
         conversions.action21_postprocess = previous
+
+
+def test_commit_follow_holds_a_spin_or_a_foot_hop():
+    state = {}
+    eye = np.eye(3)
+    kept = commit_follow(eye, np.zeros(3), state, max_step_deg=10.0, max_hop_m=0.015)
+    assert np.allclose(kept, eye)
+    spun = commit_follow(_rot_z(20.0), np.zeros(3), state, max_step_deg=10.0, max_hop_m=0.015)
+    assert np.allclose(spun, eye)
+    assert state["rejected"] == 1
+    assert state["deg"] > 19.0
+    hopped = commit_follow(eye, np.array([0.0, 0.0, 0.02]), state, max_step_deg=10.0, max_hop_m=0.015)
+    assert np.allclose(hopped, eye)
+    assert state["rejected"] == 1
+    small = commit_follow(_rot_z(4.0), np.array([0.0, 0.0, 0.004]), state, max_step_deg=10.0, max_hop_m=0.015)
+    assert state["rejected"] == 0
+    assert np.allclose(small, _rot_z(4.0))
+
+
+def test_hold_field_jumps_keeps_the_frame_before_the_spin():
+    frames = np.stack([np.eye(3), _rot_z(20.0), _rot_z(21.0)])
+    feet = np.zeros((3, 3))
+    held, flags, degs = hold_field_jumps(frames, feet, max_step_deg=10.0, max_hop_m=0.015)
+    assert flags.tolist() == [0, 1, 1]
+    assert float(degs[1]) > 19.0
+    assert np.allclose(held[1], np.eye(3))
+    assert np.allclose(held[2], np.eye(3))
 
 
 def test_follow_flips_tangent_and_limits_rate():
