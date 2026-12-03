@@ -119,9 +119,16 @@ def dataset_zarr_for_option_d(
 ) -> Tuple[Optional[Path], str]:
     """Zarr for menu option d, plus a short note when it is not the checkpoint's.
 
-    An r4vt replay plays ``UMIFT_R4VT_ZARR``. The loaded checkpoint can still
-    be the track_clean run, and that zarr is the wrong start cluster.
+    ``UMIFT_DATASET_ZARR`` points at a local zarr when the checkpoint stores a
+    Hyak path. An r4vt replay plays ``UMIFT_R4VT_ZARR``. The loaded checkpoint
+    can still be the track_clean run, and that zarr is the wrong start cluster.
     """
+    override = os.environ.get("UMIFT_DATASET_ZARR", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_dir():
+            return None, f"UMIFT_DATASET_ZARR is not a directory: {path}"
+        return path, "UMIFT_DATASET_ZARR"
     resolved = resolve_dataset_zarr(cfg_dataset_path, task_name)
     if not r4vt or not os.environ.get("UMIFT_REPLAY_EPISODE", "").strip():
         return resolved, ""
@@ -143,6 +150,19 @@ def _episode_names(root) -> list:
 # straight down and the TCP sat ~48 mm off the mesh. episode_39 is 27 mm from
 # that median, 30 mm lower (+Y), and 7 deg from straight down.
 DATASET_START_EPISODE = "episode_39"
+_TRAINMOLD_START = Path(__file__).with_name("trainmold_start_pose.json")
+
+
+def trainmold_start_pose7() -> np.ndarray:
+    """Right-base pose7 for the training-mold start.
+
+    xyz is the pose used on the training part. The quaternion is the TCP
+    orientation from the start of the v4 run that tracked the wall.
+    """
+    data = json.loads(_TRAINMOLD_START.read_text(encoding="utf-8"))
+    xyz = np.asarray(data["xyz_m"], dtype=np.float64).reshape(3)
+    quat = np.asarray(data["quat_wxyz"], dtype=np.float64).reshape(4)
+    return np.concatenate([xyz, quat])
 
 
 def central_episode_start(

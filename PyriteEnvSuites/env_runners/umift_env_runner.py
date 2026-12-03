@@ -625,28 +625,56 @@ def move_to_dataset_start_pose(
     else:
         pose_base = np.asarray(pose_src, dtype=np.float64).reshape(7)
         frame_note = "dataset frame (not tagged fixture)"
-    goal_xyz = pose_base[:3]
     dist_mm = float(np.linalg.norm(pose_src[:3] - median_xyz) * 1000.0)
-    print(
-        f"[dataset-start] {episode_name} from {dataset_zarr.name} "
-        f"({frame_note}), {dist_mm:.1f} mm from the median start."
+    return _confirm_and_move(
+        env,
+        id_list,
+        pose_base.reshape(7),
+        hardware_config_path,
+        (
+            f"{episode_name} from {dataset_zarr.name} "
+            f"({frame_note}), {dist_mm:.1f} mm from the median start"
+        ),
     )
+
+
+def move_to_trainmold_start_pose(env, id_list: list, *, hardware_config_path: str) -> bool:
+    """Move to the training-mold xyz with the last good start orientation."""
+    from PyriteEnvSuites.env_runners.dataset_start_pose import trainmold_start_pose7
+
+    return _confirm_and_move(
+        env,
+        id_list,
+        trainmold_start_pose7(),
+        hardware_config_path,
+        "training-mold start (fixed xyz, orientation from the wall-tracking run)",
+    )
+
+
+def _confirm_and_move(env, id_list, pose_base, hardware_config_path: str, label: str) -> bool:
+    """Print the right-base target and move only after a y."""
+    goal = np.asarray(pose_base, dtype=np.float64).reshape(7)
+    print(f"[dataset-start] {label}")
     print(
-        "[dataset-start] goal right_base xyz "
-        f"[{goal_xyz[0]:.3f}, {goal_xyz[1]:.3f}, {goal_xyz[2]:.3f}] m"
+        "[dataset-start] target right_base pose7 "
+        + " ".join(f"{float(v):.5f}" for v in goal)
     )
     safe_zone = read_cartesian_safe_zone(hardware_config_path)
-    if safe_zone is not None and not tcp_inside_safe_zone(goal_xyz, safe_zone):
+    if safe_zone is not None and not tcp_inside_safe_zone(goal[:3], safe_zone):
         print_red(
             "[dataset-start] Goal is outside the cartesian safe zone "
             f"{safe_zone}. Not moving."
         )
         return False
+    answer = input("[dataset-start] Move to this pose? Type y to move: ").strip().lower()
+    if answer != "y":
+        print("[dataset-start] Not moving.")
+        return False
     goals = []
     obs_raw = env.get_observation_from_buffer()
     for rid in id_list:
         if rid == 0:
-            goals.append(pose_base.reshape(7))
+            goals.append(goal)
         else:
             goals.append(np.asarray(obs_raw[f"ts_pose_fb_{rid}"][-1], dtype=np.float64))
     print("[dataset-start] Lifting, traveling, then descending onto that pose.")
@@ -1694,7 +1722,11 @@ def main():
         "use_audio": False,
         "gripper_lookahead_steps": 0,  # how many steps to look ahead for gripper action
         "set_wrench_fb_to_zero": False,
-        "set_depth_to_zero": True,  # do not feed depth; October v3.5 tests run RGB only
+        "set_depth_to_zero": True,  # overridden False when ffsA_depth is on
+        # depth_0 = FFS depth + approach-A defect, same baseline as stringer_v4_ffsA_reviewed.
+        "ffsA_depth": True,
+        "ffsA_baseline_npz": "/mnt/data/umidata/ft/ffs_depth_proto/policy_inputs/stringer_v4/baseline_all.npz",
+        "ffsA_frame_stride": None,
         "test_nominal_target": False,  # False to follow virtual target
         "test_nominal_target_stiffness": -1,  # -1, for a 'no force case'. 1500, for a quick test without force.
         "fix_orientation": False,
@@ -1706,7 +1738,7 @@ def main():
         "keyence_ws": "/home/boeing/keyence_scan_ws",
         "keyence_python": "/home/boeing/keyence_scan_ws/.venv/bin/python",
         # Reference / "low" surface PLY for compare_pointcloud_distance --low
-        "layup_eval_low_ply": "/mnt/data/boeing/scans/scan_20261011_161311/merged.ply",
+        "layup_eval_low_ply": "/mnt/data/boeing/scans/v4_testing/merged.ply",
         # Right-arm IP for capturing episode-start joints (RTDE receive).
         "layup_eval_right_ip": "192.168.1.2",
         # Periodic mid-episode Keyence layup scan interrupts
@@ -1731,8 +1763,7 @@ def main():
         # are enabled automatically. dry_run forces δn to a positive hover height.
         "mold_aware_dry_run": False,
         "mold_aware_field_npz": (
-            "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/"
-            "shared/fixb_field.npz"
+            "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz"
         ),
         "mold_aware_abort_on_safety": True,
         # Read only when the checkpoint action is r4vt. Ignored for r1rel.
@@ -1817,6 +1848,13 @@ def main():
     extrinsics_sha = hashlib.sha256(Path(extrinsics.path).read_bytes()).hexdigest()
     print(f"[frames] extrinsics: {extrinsics.path}")
     print(f"[frames] extrinsics sha256: {extrinsics_sha}")
+    scan_mesh, scan_yaml = scan_reference_from_env()
+    scan_mesh_txt = "off" if scan_mesh is None else str(scan_mesh)
+    scan_yaml_txt = "off" if scan_yaml is None else str(scan_yaml)
+    print(
+        f"[caps] scan_mesh={scan_mesh_txt} scan_extrinsics={scan_yaml_txt}",
+        flush=True,
+    )
     if not pipeline_para["use_layup_env"]:
         control_para["raw_time_step_s"] = 0.0167
         pipeline_para["hardware_config_path"] = (
@@ -1887,6 +1925,15 @@ def main():
         _dataset_path_cfg = str(
             getattr(_payload["cfg"].task, "dataset_path", "") or ""
         )
+        _follow_cfg = str(
+            getattr(getattr(_payload["cfg"].task, "dataset", None), "follow_path", "")
+            or ""
+        )
+        if "V4-FIELD-SMOOTH" in _task_name or "v4_follow_frames_smooth" in _follow_cfg:
+            os.environ["UMIFT_V4_FIELD_CAUSAL"] = "1"
+            print(
+                "[follow] causal lookup on: 50 ms lag, next rgb already in the buffer"
+            )
     except Exception as exc:
         print_red(f"[mold] could not read task name from ckpt ({exc}); mold_aware off")
         _task_name = ""
@@ -2259,6 +2306,18 @@ def main():
             "audio_device_id": pipeline_para["audio_device_id"],
         }
 
+    use_ffsA = bool(control_para.get("ffsA_depth", False))
+    if use_ffsA:
+        if depth_query_size is None:
+            raise ValueError("ffsA_depth=True but the checkpoint has no depth_0 input")
+        if not control_para.get("ffsA_baseline_npz"):
+            raise ValueError("ffsA_depth=True needs control_para['ffsA_baseline_npz']")
+        if not pipeline_para["use_layup_env"]:
+            raise ValueError("ffsA_depth needs the layup env (pyrealsense2 D405)")
+        if control_para["set_depth_to_zero"]:
+            control_para["set_depth_to_zero"] = False
+            print("[ffsA] set_depth_to_zero overridden -> False")
+        print(f"[ffsA] depth_0 = FFS depth + approach-A defect; baseline {control_para['ffsA_baseline_npz']}")
     if pipeline_para["use_layup_env"]:
         realsense_serial = resolve_realsense_serial(
             pipeline_para["hardware_config_path"]
@@ -2276,6 +2335,7 @@ def main():
             vision_key=vision_key,
             realsense_serial=realsense_serial,
             capture_depth=not bool(control_para["set_depth_to_zero"]),
+            ffsA_depth=use_ffsA,
         )
     else:
         env = ManipServerUMIFTEnv(
@@ -2289,6 +2349,26 @@ def main():
         )
 
     env.reset()
+
+    ffsA_source = None
+    if use_ffsA:
+        from PyriteEnvSuites.envs.task.ffsA_obs import FfsAConfig, FfsADepthSource
+
+        stride = control_para.get("ffsA_frame_stride") or int(round(3 * control_para["slow_down_factor"]))
+        ffsA_source = FfsADepthSource(
+            FfsAConfig(baseline_npz=str(control_para["ffsA_baseline_npz"]), frame_stride=int(stride)),
+            stream_info=env.get_d405_stream_info(),
+            T_fixture_from_right_base=load_workcell_extrinsics().T_fixture_from_right_base,
+            pose_at=env.get_tcp_pose_at,
+            server_now_s=lambda: env.current_hardware_time_s,
+        )
+        ffsA_source.start()
+        env.attach_ffsA_source(ffsA_source)
+        if not ffsA_source.wait_first_result(timeout_s=60.0):
+            raise RuntimeError(
+                f"[ffsA] no result within 60 s: {ffsA_source.summary()} (log {ffsA_source.log_path})"
+            )
+        print(ffsA_source.summary())
 
     # Periodic mid-episode scan interrupts (see
     # control_para["periodic_scan_*"] above). run_layup_scan_periodic() is
@@ -2397,10 +2477,18 @@ def main():
         raise RuntimeError("unsupported")
 
     printOrNot(vbs_h2, "Creating MPC.")
-    if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
+    _r1rel_on = os.environ.get("UMIFT_R1REL_LOCAL") == "1"
+    _v4_on = os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on")
+    if _r1rel_on and _v4_on:
+        raise RuntimeError("UMIFT_R1REL_LOCAL and UMIFT_V4_FIELD are both set; not sending")
+    if _r1rel_on:
         from r1rel_local import install_postprocess
 
         install_postprocess()
+    if _v4_on:
+        from v4_field_runtime import install_postprocess as _v4_install
+
+        _v4_install()
     controller = ModelPredictiveController(
         shape_meta=shape_meta,
         id_list=id_list,
@@ -2409,7 +2497,7 @@ def main():
         execution_horizon=sparse_execution_horizon,
         fix_orientation=control_para["fix_orientation"],
     )
-    if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
+    if _r1rel_on:
         from r1rel_local import action21_postprocess_local
 
         if controller.action_postprocess is not action21_postprocess_local:
@@ -2417,6 +2505,23 @@ def main():
                 "UMIFT_R1REL_LOCAL=1 but the controller bound the TCP postprocess; not sending"
             )
         print("[r1rel] controller bound action21_postprocess_local")
+    if _v4_on:
+        from v4_field_runtime import action21_postprocess_v4, causal_lookup_on
+
+        if controller.action_postprocess is not action21_postprocess_v4:
+            raise RuntimeError(
+                "UMIFT_V4_FIELD=1 but the controller bound a different postprocess; not sending"
+            )
+        if "V4-FIELD-SMOOTH" in _task_name and not causal_lookup_on():
+            raise RuntimeError(
+                "v4_field_smooth checkpoint but UMIFT_V4_FIELD_CAUSAL is off; not sending"
+            )
+        print(
+            "[v4] controller bound action21_postprocess_v4"
+            f" causal={int(causal_lookup_on())}"
+            f" field={os.environ.get('UMIFT_V4_FIELD_NPZ', '')}",
+            flush=True,
+        )
     controller.set_time_offset(env.current_hardware_time_s)
 
     # Policies trained with absolute poses and/or the EE-centered scan crop work in the
@@ -2480,7 +2585,11 @@ def main():
         print("[stiffness] press-axis floor off")
     else:
         print(f"[stiffness] press-axis floor {stiffness_floor:.0f} N/m")
-    from mold_aware_runtime import hist_stiffness_enabled
+    from mold_aware_runtime import (
+        hist_stiffness_enabled,
+        press_stiffness_limit,
+        tangential_stiffness_n_per_m,
+    )
 
     if hist_stiffness_enabled():
         from mold_aware_runtime import vt_clamp_enabled
@@ -2490,8 +2599,11 @@ def main():
             if vt_clamp_enabled()
             else ""
         )
+        _k_max = press_stiffness_limit()
         print(
-            "[stiffness] hist rebuild on: tangential 3000 N/m, "
+            "[stiffness] hist rebuild on: tangential "
+            f"{tangential_stiffness_n_per_m():.0f} N/m, "
+            f"press max {_k_max if _k_max is not None else 'off'} N/m, "
             "rot [100, 20, 20] Nm/rad, axis from the blended target"
             f"{clamp_note}"
         )
@@ -2600,6 +2712,7 @@ def main():
         print(
             "[dataset-start] option d is unavailable "
             f"(task={_task_name!r}, cfg path={_dataset_path_cfg!r})."
+            + (f" {dataset_start_note}" if dataset_start_note else "")
         )
     else:
         note = f" ({dataset_start_note})" if dataset_start_note else ""
@@ -2857,13 +2970,20 @@ def main():
                 print("[gt-replay] Jog the right arm to that pose, then press Enter.")
             start_cmd = input(
                 "Press Enter to start the episode. "
-                "d: move to a dataset start pose first. "
+                "d: dataset start pose. t: training-mold start pose. "
             )
         if start_cmd.strip().lower() == "d":
             move_to_dataset_start_pose(
                 env,
                 id_list,
                 dataset_zarr=dataset_start_zarr,
+                hardware_config_path=pipeline_para["hardware_config_path"],
+            )
+            input("Press Enter to start the episode.")
+        elif start_cmd.strip().lower() == "t":
+            move_to_trainmold_start_pose(
+                env,
+                id_list,
                 hardware_config_path=pipeline_para["hardware_config_path"],
             )
             input("Press Enter to start the episode.")
@@ -3009,6 +3129,28 @@ def main():
             )
 
         episode_initial_time_s = env.current_hardware_time_s
+        _v4_wrench_over = False
+        if os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on"):
+            from v4_field_runtime import reset_online_carry
+
+            reset_online_carry()
+            _vt_mm = os.environ.get("UMIFT_VT_MAX_DEPTH_MM", "").strip()
+            _wrench_n = os.environ.get("UMIFT_WRENCH_MAX_N", "").strip()
+            _press_n = os.environ.get("UMIFT_PRESS_FORCE_MAX_N", "").strip()
+            _k_max_txt = os.environ.get("UMIFT_STIFFNESS_MAX", "").strip()
+            _k_tan_txt = os.environ.get("UMIFT_TANGENTIAL_STIFFNESS", "").strip()
+            if _vt_mm or _wrench_n or _press_n or _k_max_txt or _k_tan_txt:
+                print(
+                    "[v4] caps "
+                    f"vt_depth={_vt_mm or 'off'} mm "
+                    f"wrench={_wrench_n or 'off'} N "
+                    f"press={_press_n or 'off'} N "
+                    f"k_press={_k_max_txt or 'off'} N/m "
+                    f"k_tan={_k_tan_txt or '3000'} N/m",
+                    flush=True,
+                )
+        if ffsA_source is not None:
+            ffsA_source.reset()
         last_scan_time_s = -float("inf")
         killer = GracefulKiller()
         if policy_hold and demo_path_base is not None:
@@ -3163,6 +3305,10 @@ def main():
             if os.environ.get("UMIFT_R1REL_LOCAL") == "1" and "ts_pose_fb_0" in obs_raw:
                 _r1_pose = np.asarray(obs_raw["ts_pose_fb_0"], dtype=np.float64).copy()
                 _r1_time = np.asarray(obs_raw["robot_time_stamps_0"], dtype=np.float64).copy()
+            _v4_pose = _v4_time = None
+            if os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on") and "ts_pose_fb_0" in obs_raw:
+                _v4_pose = np.asarray(obs_raw["ts_pose_fb_0"], dtype=np.float64).copy()
+                _v4_time = np.asarray(obs_raw["robot_time_stamps_0"], dtype=np.float64).copy()
             align_report = align_obs_to_image(
                 obs_raw,
                 id_list,
@@ -3173,6 +3319,12 @@ def main():
                 from r1rel_local import ingest_base_poses, set_packer_query_time
 
                 ingest_base_poses(_r1_pose, _r1_time, obs_raw.get("rgb_time_stamps_0"))
+                if "robot_time_stamps_0" in obs_raw and len(obs_raw["robot_time_stamps_0"]):
+                    set_packer_query_time(float(np.asarray(obs_raw["robot_time_stamps_0"]).reshape(-1)[-1]))
+            if _v4_pose is not None:
+                from v4_field_runtime import ingest_base_poses, set_packer_query_time
+
+                ingest_base_poses(_v4_pose, _v4_time, obs_raw.get("rgb_time_stamps_0"))
                 if "robot_time_stamps_0" in obs_raw and len(obs_raw["robot_time_stamps_0"]):
                     set_packer_query_time(float(np.asarray(obs_raw["robot_time_stamps_0"]).reshape(-1)[-1]))
             if align_report is not None and align_report.get("pose_ms") is not None:
@@ -3270,6 +3422,42 @@ def main():
                     from dn_bias import in_contact as _dn_in_contact
 
                     horizon_dn_contact = _dn_in_contact(0.0, float(mold_fill["sd"][-1]))
+
+            # v4 world-frame virtual targets are not the r4 wrench hold.
+            # UMIFT_WRENCH_MAX_N holds one replan, then aborts if still over.
+            _wrench_cap = os.environ.get("UMIFT_WRENCH_MAX_N", "").strip()
+            if (
+                _wrench_cap
+                and os.environ.get("UMIFT_V4_FIELD", "").strip().lower()
+                in ("1", "true", "yes", "on")
+            ):
+                _wkey = "wrench_left_0" if "wrench_left_0" in obs_raw else None
+                if _wkey is None and "wrench_0" in obs_raw:
+                    _wkey = "wrench_0"
+                if _wkey is not None:
+                    _mag = float(
+                        np.linalg.norm(
+                            np.asarray(obs_raw[_wkey][-1], dtype=np.float64).reshape(-1)[:3]
+                        )
+                    )
+                    _cap_n = float(_wrench_cap)
+                    if _mag >= _cap_n:
+                        if _v4_wrench_over:
+                            print_red(
+                                f"[wrench] |F| {_mag:.1f} N still over {_cap_n:.0f} N; aborting"
+                            )
+                            ep_n_safety_stops += 1
+                            ep_safety_reasons.append("wrench_abort")
+                            break
+                        _v4_wrench_over = True
+                        ep_n_holds += 1
+                        print_yellow(
+                            f"[wrench] |F| {_mag:.1f} N >= {_cap_n:.0f} N; "
+                            "holding this replan"
+                        )
+                        time.sleep(max(0.0, execution_duration_s))
+                        continue
+                    _v4_wrench_over = False
 
             raw_to_obs_inference(obs_raw, obs_task, shape_meta)
 
@@ -4040,6 +4228,15 @@ def main():
                     f"raw {np.array2string(stiffness_trace[id][0], precision=0, floatmode='fixed')} "
                     f"floored {np.array2string(stiffness_trace[id][1], precision=0, floatmode='fixed')}"
                 )
+                _k_limit = press_stiffness_limit()
+                if _k_limit is not None and np.any(
+                    np.asarray(stiffness_trace[id][0]) > _k_limit + 1.0
+                ):
+                    print(
+                        f"[stiffness] press {np.max(stiffness_trace[id][0]):.0f} "
+                        f"-> {_k_limit:.0f} N/m",
+                        flush=True,
+                    )
 
             if control_para["enable_control_log"] and log is not None:
                 log_horizon(
@@ -4083,6 +4280,72 @@ def main():
                 outputs_ts_nominal_targets[0] = _shift_pose7(
                     outputs_ts_nominal_targets[0], -tcp_offset_mm
                 )
+
+            if os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on"):
+                from v4_field_runtime import (
+                    DECODE_FIELD_MAX_DEG,
+                    cap_press_force,
+                    cap_virtual_target_depth,
+                    field_normal_angle,
+                    packer_ready,
+                )
+
+                # The ensembled nominal can leave the contact face. The follow
+                # frame was built at the measured TCP, so the limit uses that.
+                _tcp = np.asarray(obs_raw["ts_pose_fb_0"][-1], dtype=np.float64).reshape(-1)[:3]
+                _nom = np.asarray(outputs_ts_nominal_targets[0][0, :3], dtype=np.float64)
+                _vt_mm = os.environ.get("UMIFT_VT_MAX_DEPTH_MM", "").strip()
+                if _vt_mm:
+                    _capped, _n_fired, _raw_depth = cap_virtual_target_depth(
+                        outputs_ts_targets[0], _tcp, float(_vt_mm) / 1000.0
+                    )
+                    outputs_ts_targets[0] = _capped
+                    if _n_fired:
+                        print(
+                            f"[vt-depth] capped {_n_fired} steps, "
+                            f"raw {_raw_depth * 1000:.0f} mm -> {float(_vt_mm):.0f} mm",
+                            flush=True,
+                        )
+                _press = os.environ.get("UMIFT_PRESS_FORCE_MAX_N", "").strip()
+                if _press:
+                    from mold_aware_runtime import clip_press_stiffness
+
+                    _k = clip_press_stiffness(
+                        np.asarray(stiffness_trace[0][0], dtype=np.float64).reshape(-1)
+                    )
+                    _capped, _n_fired, _raw_f = cap_press_force(
+                        outputs_ts_targets[0],
+                        _tcp,
+                        _k,
+                        float(_press),
+                    )
+                    outputs_ts_targets[0] = _capped
+                    if _n_fired:
+                        print(
+                            f"[press] capped {_n_fired} steps, "
+                            f"raw {_raw_f:.0f} N -> {float(_press):.0f} N",
+                            flush=True,
+                        )
+                        if use_hist_stiffness:
+                            from mold_aware_runtime import rebuild_hist_stiffness
+
+                            outputs_ts_stiffnesses[0] = rebuild_hist_stiffness(
+                                outputs_ts_nominal_targets[0],
+                                outputs_ts_targets[0],
+                                _k[: outputs_ts_targets[0].shape[0]],
+                            )
+                _ang_tcp = field_normal_angle(_tcp)
+                _ang_nom = field_normal_angle(_nom)
+                print(
+                    f"[v4] ready {packer_ready()} decode vs field at TCP {_ang_tcp:.1f} deg "
+                    f"(nominal {_ang_nom:.1f} deg)",
+                    flush=True,
+                )
+                if _ang_tcp > float(DECODE_FIELD_MAX_DEG):
+                    raise RuntimeError(
+                        f"decode normal is {_ang_tcp:.1f} deg from the field normal "
+                        f"at the TCP (limit {float(DECODE_FIELD_MAX_DEG):.0f}); not sending"
+                    )
 
             if len(id_list) == 1:
                 outputs_ts_targets = outputs_ts_targets[0].T  # N x 7 to 7 x N
@@ -4348,6 +4611,7 @@ def main():
         )
         print("     b: reset to default pose, then quit the program.")
         print("     d: move to a dataset start pose, then continue.")
+        print("     t: move to the training-mold start pose, then continue.")
         print("     others: quit the program.")
         # Surface any compares that finished during the previous episode.
         layup_eval_results.extend(
@@ -4405,6 +4669,12 @@ def main():
                 env,
                 id_list,
                 dataset_zarr=dataset_start_zarr,
+                hardware_config_path=pipeline_para["hardware_config_path"],
+            )
+        elif c == "t":
+            move_to_trainmold_start_pose(
+                env,
+                id_list,
                 hardware_config_path=pipeline_para["hardware_config_path"],
             )
         else:
