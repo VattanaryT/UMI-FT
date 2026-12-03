@@ -59,6 +59,267 @@ DEFAULT_RTDE_PYTHON = Path("/home/boeing/keyence_scan_ws/.venv/bin/python")
 SD_FAIL_MM = 3.0
 NORMAL_FAIL_DEG = 5.0
 
+TCP_RECORD_FIELDS = (
+    "label",
+    "unix_s",
+    "base_x_m",
+    "base_y_m",
+    "base_z_m",
+    "base_rx",
+    "base_ry",
+    "base_rz",
+    "tcp_x_m",
+    "tcp_y_m",
+    "tcp_z_m",
+    "foot_x_m",
+    "foot_y_m",
+    "foot_z_m",
+    "sd_mm",
+)
+
+# These files stay as they are. A blue correction gets a new name.
+PROTECTED_EXTRINSICS_NAMES = frozenset(
+    {
+        "layup_workcell_extrinsics.yaml",
+        "layup_workcell_extrinsics_20261116_orange.yaml",
+        "layup_workcell_extrinsics_20261116_manual.yaml",
+        "layup_workcell_extrinsics_20261116_approx.yaml",
+    }
+)
+
+
+def refuse_protected_extrinsics(path: Path) -> None:
+    """Raise if ``path`` is an existing calibration yaml this fit must not replace."""
+    path = Path(path)
+    if path.name in PROTECTED_EXTRINSICS_NAMES:
+        raise RuntimeError(f"refusing to write {path.name}; choose a new filename")
+
+
+def ensure_tcp_record(path: Path) -> Path:
+    """Create a new touch file, or keep appending to one that already has the header."""
+    path = Path(path).expanduser().resolve()
+    refuse_protected_extrinsics(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file():
+        with open(path, "w", newline="") as handle:
+            csv.DictWriter(handle, fieldnames=TCP_RECORD_FIELDS).writeheader()
+    return path
+
+
+def tcp_record_row(label: str, tcp6: np.ndarray, sample: dict) -> dict:
+    """One touch: raw right-base TCP, fixture TCP, and the mesh foot under the current map."""
+    tcp6 = np.asarray(tcp6, dtype=np.float64).reshape(6)
+    tcp = np.asarray(sample["tcp_fix_m"], dtype=np.float64).reshape(3)
+    foot = np.asarray(sample["foot_m"], dtype=np.float64).reshape(3)
+    return {
+        "label": str(label),
+        "unix_s": f"{datetime.now().timestamp():.3f}",
+        "base_x_m": f"{tcp6[0]:.8f}",
+        "base_y_m": f"{tcp6[1]:.8f}",
+        "base_z_m": f"{tcp6[2]:.8f}",
+        "base_rx": f"{tcp6[3]:.8f}",
+        "base_ry": f"{tcp6[4]:.8f}",
+        "base_rz": f"{tcp6[5]:.8f}",
+        "tcp_x_m": f"{tcp[0]:.8f}",
+        "tcp_y_m": f"{tcp[1]:.8f}",
+        "tcp_z_m": f"{tcp[2]:.8f}",
+        "foot_x_m": f"{foot[0]:.8f}",
+        "foot_y_m": f"{foot[1]:.8f}",
+        "foot_z_m": f"{foot[2]:.8f}",
+        "sd_mm": f"{float(sample['sd_m']) * 1e3:.4f}",
+    }
+
+
+def append_tcp_record(path: Path, row: dict) -> None:
+    with open(path, "a", newline="") as handle:
+        csv.DictWriter(handle, fieldnames=TCP_RECORD_FIELDS).writerow(row)
+
+
+def format_tcp_save(label: str, row: dict, path: Path) -> str:
+    """One line a person can read after a touch is on disk."""
+    base = [float(row[key]) for key in ("base_x_m", "base_y_m", "base_z_m")]
+    tcp = [float(row[key]) for key in ("tcp_x_m", "tcp_y_m", "tcp_z_m")]
+    return (
+        f"saved {label}  "
+        f"base_tcp_m=[{base[0]:+.4f} {base[1]:+.4f} {base[2]:+.4f}]  "
+        f"fixture_tcp_m=[{tcp[0]:+.4f} {tcp[1]:+.4f} {tcp[2]:+.4f}]  "
+        f"sd={float(row['sd_mm']):+.1f} mm  {path}"
+    )
+
+
+def load_tcp_record(path: Path) -> list[dict]:
+    with open(path, newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if len(rows) < 3:
+        raise RuntimeError(f"{path} has {len(rows)} touches; need at least 3")
+    return rows
+
+
+def filter_tcp_rows(
+    rows: list[dict],
+    drop_labels: tuple[str, ...] = (),
+    drop_unix: tuple[float, ...] = (),
+) -> tuple[list[dict], list[dict]]:
+    """Split out named labels and exact timestamps. The second crown_center is a timestamp."""
+    labels = {item.strip() for item in drop_labels if str(item).strip()}
+    stamps = [float(item) for item in drop_unix]
+    kept: list[dict] = []
+    dropped: list[dict] = []
+    for row in rows:
+        stamp = float(row["unix_s"])
+        hit_stamp = any(abs(stamp - item) < 1e-3 for item in stamps)
+        if row["label"].strip() in labels or hit_stamp:
+            dropped.append(row)
+        else:
+            kept.append(row)
+    if len(kept) < 3:
+        raise RuntimeError(f"{len(kept)} touches left after the drop; need at least 3")
+    return kept, dropped
+
+
+def nudge_fixture_transform(
+    T_fixture_from_base: np.ndarray,
+    translation_m: np.ndarray,
+    yaw_deg: float,
+    center: np.ndarray,
+) -> np.ndarray:
+    """Yaw about fixture +Y through ``center``, then add a fixture-frame translation."""
+    yaw = np.radians(float(yaw_deg))
+    cosine, sine = float(np.cos(yaw)), float(np.sin(yaw))
+    rotation = np.array(
+        [[cosine, 0.0, sine], [0.0, 1.0, 0.0], [-sine, 0.0, cosine]],
+        dtype=np.float64,
+    )
+    center = np.asarray(center, dtype=np.float64).reshape(3)
+    shift = np.asarray(translation_m, dtype=np.float64).reshape(3)
+    out = np.array(T_fixture_from_base, dtype=np.float64, copy=True)
+    out[:3, :3] = rotation @ out[:3, :3]
+    out[:3, 3] = rotation @ out[:3, 3] + center - rotation @ center + shift
+    return out
+
+
+def _rotation_angle_deg(rot: np.ndarray) -> float:
+    trace = float(np.trace(np.asarray(rot, dtype=np.float64)))
+    return float(np.degrees(np.arccos(np.clip((trace - 1.0) / 2.0, -1.0, 1.0))))
+
+
+def _mapped_tcp_and_foot(base_xyz: np.ndarray, T_fixture_from_base: np.ndarray, query_foot) -> tuple[np.ndarray, np.ndarray]:
+    base_xyz = np.asarray(base_xyz, dtype=np.float64).reshape(-1, 3)
+    T = np.asarray(T_fixture_from_base, dtype=np.float64)
+    hom = np.concatenate([base_xyz, np.ones((len(base_xyz), 1))], axis=1)
+    tcp = (T @ hom.T).T[:, :3]
+    feet = np.stack([np.asarray(query_foot(p), dtype=np.float64).reshape(3) for p in tcp])
+    return tcp, feet
+
+
+def _translate_onto_feet(base_xyz, T_fixture_from_base, query_foot):
+    """Iterate the mean TCP-to-foot gap. Closest points move, so one shift is not enough."""
+    T = np.array(T_fixture_from_base, dtype=np.float64)
+    for _ in range(8):
+        tcp, feet = _mapped_tcp_and_foot(base_xyz, T, query_foot)
+        T[:3, 3] = T[:3, 3] + (feet - tcp).mean(axis=0)
+    tcp, feet = _mapped_tcp_and_foot(base_xyz, T, query_foot)
+    resid = tcp - feet
+    rms = float(np.sqrt(np.mean(np.sum(resid * resid, axis=1))))
+    return T, resid, rms
+
+
+def _yaw180_about(T_fixture_from_base: np.ndarray, center: np.ndarray) -> np.ndarray:
+    """180 deg about fixture +Y, through ``center``. +Y is down, so this is a yaw."""
+    yaw = np.diag([-1.0, 1.0, -1.0])
+    center = np.asarray(center, dtype=np.float64).reshape(3)
+    out = np.array(T_fixture_from_base, dtype=np.float64, copy=True)
+    out[:3, :3] = yaw @ out[:3, :3]
+    out[:3, 3] = yaw @ out[:3, 3] + center - yaw @ center
+    return out
+
+
+def fit_fixture_correction(
+    base_xyz: np.ndarray,
+    T_fixture_from_base: np.ndarray,
+    query_foot,
+    rot_gain_m: float = 0.001,
+    max_rot_deg: float = 5.0,
+    yaw180: bool = False,
+) -> dict:
+    """Move the fixture frame so the recorded TCPs sit on the mesh.
+
+    Translation is the mean gap, iterated because the closest point moves.
+    A rotation about the touch centroid is kept only when it is under
+    ``max_rot_deg`` and cuts the RMS by more than ``rot_gain_m``.
+    ``yaw180`` also tries a 180 deg yaw about fixture +Y through the touch
+    centroid, then the same translation. That candidate replaces the
+    translation when it cuts the RMS by more than ``rot_gain_m``.
+    """
+    original = np.array(T_fixture_from_base, dtype=np.float64)
+    tcp0, feet0 = _mapped_tcp_and_foot(base_xyz, original, query_foot)
+    before = tcp0 - feet0
+    T, trans_resid, trans_rms = _translate_onto_feet(base_xyz, original, query_foot)
+    rigid = kabsch_rigid(*_mapped_tcp_and_foot(base_xyz, T, query_foot))
+    angle_deg = _rotation_angle_deg(rigid["R"])
+    use_rotation = angle_deg <= float(max_rot_deg) and rigid["rms_m"] + float(rot_gain_m) < trans_rms
+    applied = False
+    if use_rotation:
+        rot = np.asarray(rigid["R"], dtype=np.float64)
+        shift = np.asarray(rigid["t_m"], dtype=np.float64)
+        rotated = np.array(T, copy=True)
+        rotated[:3, :3] = rot @ T[:3, :3]
+        rotated[:3, 3] = rot @ T[:3, 3] + shift
+        tcp_r, feet_r = _mapped_tcp_and_foot(base_xyz, rotated, query_foot)
+        rot_resid = tcp_r - feet_r
+        rot_rms = float(np.sqrt(np.mean(np.sum(rot_resid * rot_resid, axis=1))))
+        if rot_rms + float(rot_gain_m) < trans_rms:
+            T = rotated
+            trans_resid = rot_resid
+            trans_rms = rot_rms
+            applied = True
+    yaw_rms = None
+    yaw_applied = False
+    if yaw180:
+        center = tcp0.mean(axis=0)
+        spun = _yaw180_about(original, center)
+        T_yaw, yaw_resid, yaw_rms = _translate_onto_feet(base_xyz, spun, query_foot)
+        if yaw_rms + float(rot_gain_m) < trans_rms:
+            T = T_yaw
+            trans_resid = yaw_resid
+            trans_rms = yaw_rms
+            applied = True
+            yaw_applied = True
+            angle_deg = 180.0
+    rms_before = float(np.sqrt(np.mean(np.sum(before * before, axis=1))))
+    return {
+        "T_fixture_from_right_base": T,
+        "translation_m": T[:3, 3] - original[:3, 3],
+        "rotation_deg": angle_deg if applied else 0.0,
+        "rotation_applied": applied,
+        "rotation_candidate_deg": angle_deg,
+        "yaw180_applied": yaw_applied,
+        "yaw180_rms_m": yaw_rms,
+        "before_m": before,
+        "after_m": trans_resid,
+        "rms_before_m": rms_before,
+        "rms_after_m": trans_rms,
+    }
+
+
+def write_extrinsics_yaml(source_raw: dict, T_fixture_from_right_base: np.ndarray, path: Path, note: str) -> None:
+    """Write a new yaml. The arm-to-arm block is copied. The orange file is not a legal target."""
+    path = Path(path).expanduser().resolve()
+    refuse_protected_extrinsics(path)
+    T_fix = np.asarray(T_fixture_from_right_base, dtype=np.float64)
+    T_right_from_fix = np.linalg.inv(T_fix)
+    T_right_from_scanner = np.asarray(source_raw["T_right_base_from_scanner_base"], dtype=np.float64)
+    T_scanner_from_right = np.linalg.inv(T_right_from_scanner)
+    T_scanner_from_fix = T_scanner_from_right @ T_right_from_fix
+    out = dict(source_raw)
+    out["T_right_base_from_fixture"] = T_right_from_fix.tolist()
+    out["T_scanner_base_from_fixture"] = T_scanner_from_fix.tolist()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as handle:
+        handle.write(note.rstrip() + "\n")
+        yaml.safe_dump(out, handle, sort_keys=False)
+
+
 CSV_FIELDS = (
     "label",
     "unix_s",
@@ -446,6 +707,146 @@ def _print_banner(field_path: Path, extrinsics_path: str, sd_fail_mm: float, nor
     print("Square the tool to the surface. This script does not move the arm.")
 
 
+def _query_foot(runtime, point_m: np.ndarray) -> np.ndarray:
+    queried = runtime.field.query(np.asarray(point_m, dtype=np.float64).reshape(1, 3))
+    return np.asarray(queried["x_s"], dtype=np.float64).reshape(3)
+
+
+def record_tcp_session(args, runtime, extrinsics, path: Path) -> int:
+    """Append one measured TCP per label. The file is new; orange yaml is untouched."""
+    path = ensure_tcp_record(path)
+    print(f"tcp record: {path}")
+    print(
+        "Touch the blue part. Type a label and press Enter. "
+        "Suggested: crown_center, x_near, x_far, crown_left, crown_right. q finishes."
+    )
+    print("This opens one RTDE receive per touch. Do not leave the viser viewer running.")
+    count = 0
+    while True:
+        try:
+            label = input("label> ").strip()
+        except EOFError:
+            break
+        if label.lower() in {"q", "quit", "exit"}:
+            break
+        if label == "":
+            print("Need a label.")
+            continue
+        tcp6 = read_tcp6_via_rtde(args.rtde_python, args.robot_ip)
+        sample = measure_contact(
+            runtime, extrinsics.T_fixture_from_right_base, rotvec_to_pose7(tcp6)
+        )
+        row = tcp_record_row(label, tcp6, sample)
+        append_tcp_record(path, row)
+        count += 1
+        gap_mm = (
+            np.asarray(sample["tcp_fix_m"], dtype=np.float64)
+            - np.asarray(sample["foot_m"], dtype=np.float64)
+        ) * 1e3
+        print(format_tcp_save(label, row, path))
+        print(f"  tcp-foot mm {_fmt_vec(gap_mm)}")
+    print(f"recorded {count}  {path}")
+    return 0
+
+
+def fit_tcp_file(
+    csv_path: Path,
+    field_path: Path,
+    source_yaml: Path,
+    out_path: Path,
+    yaw180: bool = False,
+    max_rot_deg: float = 5.0,
+    drop_labels: tuple[str, ...] = (),
+    drop_unix: tuple[float, ...] = (),
+) -> int:
+    """Fit a blue-only extrinsics yaml from a TCP record. Does not open the robot."""
+    refuse_protected_extrinsics(out_path)
+    if Path(out_path).expanduser().resolve() == Path(source_yaml).expanduser().resolve():
+        raise RuntimeError("fit output is the same file as --from")
+    loaded = load_tcp_record(csv_path)
+    rows, dropped = filter_tcp_rows(loaded, drop_labels, drop_unix)
+    if dropped:
+        print("dropped:")
+        for row in dropped:
+            print(f"  {row['label']}  unix={row['unix_s']}  sd={float(row['sd_mm']):+.1f} mm")
+    base = np.array(
+        [[float(row[k]) for k in ("base_x_m", "base_y_m", "base_z_m")] for row in rows],
+        dtype=np.float64,
+    )
+    labels = [row["label"] for row in rows]
+    extrinsics = load_workcell_extrinsics(str(source_yaml))
+    meta_path = field_path.with_name("fixb_meta.json")
+    if not meta_path.is_file():
+        meta_path = DEFAULT_META
+    runtime = MoldAwareRuntime.from_assets(
+        run_type="r1_world_world",
+        field_path=field_path,
+        meta_path=meta_path,
+        dry_run=True,
+    )
+    fit = fit_fixture_correction(
+        base,
+        extrinsics.T_fixture_from_right_base,
+        lambda point: _query_foot(runtime, point),
+        yaw180=yaw180,
+        max_rot_deg=max_rot_deg,
+    )
+    print(f"points: {len(rows)}")
+    yaw_txt = "not tried"
+    if fit["yaw180_rms_m"] is not None:
+        yaw_txt = (
+            f"{'applied' if fit['yaw180_applied'] else 'rejected'} "
+            f"rms {fit['yaw180_rms_m'] * 1e3:.2f} mm"
+        )
+    print(
+        f"translation mm: {_fmt_vec(fit['translation_m'] * 1e3)}  "
+        f"rotation {'applied' if fit['rotation_applied'] else 'not applied'} "
+        f"{fit['rotation_deg']:.3f} deg"
+        f"  (candidate {fit['rotation_candidate_deg']:.3f} deg)"
+        f"  yaw180 {yaw_txt}"
+    )
+    print(f"rms mm: {fit['rms_before_m'] * 1e3:.2f} -> {fit['rms_after_m'] * 1e3:.2f}")
+    print(f"{'label':<16} {'before mm':>28} {'after mm':>28}")
+    for label, before, after in zip(labels, fit["before_m"], fit["after_m"]):
+        print(
+            f"{label:<16} {_fmt_vec(before * 1e3)}  {_fmt_vec(after * 1e3)}  "
+            f"(| {_fmt_vec([np.linalg.norm(before)*1e3])} -> {_fmt_vec([np.linalg.norm(after)*1e3])})"
+        )
+    if dropped:
+        drop_base = np.array(
+            [[float(row[k]) for k in ("base_x_m", "base_y_m", "base_z_m")] for row in dropped],
+            dtype=np.float64,
+        )
+        drop_tcp, drop_feet = _mapped_tcp_and_foot(
+            drop_base,
+            fit["T_fixture_from_right_base"],
+            lambda point: _query_foot(runtime, point),
+        )
+        print("excluded, under the fitted map:")
+        for row, gap in zip(dropped, drop_tcp - drop_feet):
+            print(
+                f"  {row['label']:<22} {_fmt_vec(gap * 1e3)}  "
+                f"| {_fmt_vec([np.linalg.norm(gap) * 1e3])}"
+            )
+    note = (
+        f"# Blue mold extrinsics, fit {datetime.now().strftime('%Y-%m-%d')} from {csv_path.name}.\n"
+        f"# Parent: {source_yaml}\n"
+        f"# Translation of T_fixture_from_right_base, mm: "
+        f"{_fmt_vec(fit['translation_m'] * 1e3).strip()}\n"
+        f"# Rotation {'applied' if fit['rotation_applied'] else 'not applied'}, "
+        f"{fit['rotation_deg']:.3f} deg (limit {max_rot_deg:.1f}). "
+        f"RMS mm {fit['rms_before_m'] * 1e3:.2f} -> {fit['rms_after_m'] * 1e3:.2f}.\n"
+        f"# Kept {len(rows)} of {len(loaded)}. Dropped: "
+        + ", ".join(f"{row['label']}@{row['unix_s']}" for row in dropped)
+        + "\n"
+        "# Orange and training-mold yamls are not modified.\n"
+        "# Convention: column vectors, v_a = T_a<-b @ v_b; units in meters.\n"
+    )
+    write_extrinsics_yaml(extrinsics.raw, fit["T_fixture_from_right_base"], out_path, note)
+    print(f"wrote {Path(out_path).expanduser().resolve()}")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mold", choices=("train", "heldout"), default="train")
@@ -456,6 +857,54 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="fixb_field.npz. Overrides --mold. Use this for a held-out mesh.",
     )
     parser.add_argument("--csv", type=Path, default=None)
+    parser.add_argument(
+        "--record-tcp",
+        type=Path,
+        default=None,
+        help="Append each labeled touch to this new CSV. Does not write an extrinsics yaml.",
+    )
+    parser.add_argument(
+        "--fit-tcp",
+        type=Path,
+        default=None,
+        help="Fit a blue extrinsics yaml from a --record-tcp CSV. Does not open the robot.",
+    )
+    parser.add_argument(
+        "--from",
+        dest="source_yaml",
+        type=Path,
+        default=None,
+        help="Parent extrinsics yaml. Required with --fit-tcp.",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="New extrinsics yaml. Refuses the orange and training-mold names.",
+    )
+    parser.add_argument(
+        "--yaw-180",
+        action="store_true",
+        help="Also try a 180 deg yaw about fixture +Y, then translation. Kept only if it beats translation by more than 1 mm.",
+    )
+    parser.add_argument(
+        "--max-rot-deg",
+        type=float,
+        default=5.0,
+        help="Largest extra rotation kept after the translation. Default 5.",
+    )
+    parser.add_argument(
+        "--drop-label",
+        action="append",
+        default=[],
+        help="Drop every row with this label. Repeat for more than one label.",
+    )
+    parser.add_argument(
+        "--drop-unix",
+        action="append",
+        default=[],
+        help="Drop the row with this unix_s. Use this when two rows share a label.",
+    )
     parser.add_argument("--robot-ip", default=DEFAULT_ROBOT_IP)
     parser.add_argument("--rtde-python", type=Path, default=DEFAULT_RTDE_PYTHON)
     parser.add_argument("--sd-mm", type=float, default=SD_FAIL_MM)
@@ -479,7 +928,28 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
         return 1
 
-    extrinsics = load_workcell_extrinsics()
+    if args.fit_tcp is not None and args.record_tcp is not None:
+        print("Pass only one of --record-tcp and --fit-tcp.", file=sys.stderr)
+        return 1
+    if args.fit_tcp is not None:
+        if args.source_yaml is None or args.out is None:
+            print("--fit-tcp needs --from and --out.", file=sys.stderr)
+            return 1
+        return fit_tcp_file(
+            args.fit_tcp,
+            field_path,
+            args.source_yaml,
+            args.out,
+            yaw180=args.yaw_180,
+            max_rot_deg=args.max_rot_deg,
+            drop_labels=tuple(args.drop_label),
+            drop_unix=tuple(float(item) for item in args.drop_unix),
+        )
+
+    if args.source_yaml is not None:
+        extrinsics = load_workcell_extrinsics(str(args.source_yaml))
+    else:
+        extrinsics = load_workcell_extrinsics()
     _print_banner(field_path, extrinsics.path, args.sd_mm, args.normal_deg)
     if args.print_only:
         return 0
@@ -494,6 +964,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         dry_run=True,
     )
     runtime.reset()
+    if args.record_tcp is not None:
+        return record_tcp_session(args, runtime, extrinsics, args.record_tcp)
 
     csv_path = args.csv
     if csv_path is None:

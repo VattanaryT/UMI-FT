@@ -1,0 +1,63 @@
+# Blue mold extrinsics, fit 2026-12-02 from mold_calib_blue_20261202_tcp.csv.
+# Parent: /home/boeing/umi_ft_ws/worktrees/UMI-FT-r1rel_local/PyriteConfig/tasks/umift/layup_workcell_extrinsics_20261116_orange.yaml
+# Translation of T_fixture_from_right_base, mm: -73.76   -64.67   -20.98
+# Rotation applied, 6.424 deg (limit 10.0). RMS mm 77.26 -> 17.58.
+# Kept 6 of 9. Dropped: crown_center@1796251598.806, april_tag_crown_right@1796251668.359, small_crown_center@1796251756.240
+# Orange and training-mold yamls are not modified.
+# Convention: column vectors, v_a = T_a<-b @ v_b; units in meters.
+T_right_base_from_scanner_base:
+- - 1.0
+  - 0.0
+  - 0.0
+  - -0.67
+- - 0.0
+  - 1.0
+  - 0.0
+  - 0.0
+- - 0.0
+  - 0.0
+  - 1.0
+  - 0.0
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+T_right_base_from_fixture:
+- - 0.9975358505057162
+  - -0.045643417842319005
+  - -0.05328377167345415
+  - 0.12221353815282539
+- - 0.03594954847366475
+  - 0.9847045059663485
+  - -0.17048399111085508
+  - 0.9015105207287241
+- - 0.06025045136287125
+  - 0.1681481095558419
+  - 0.9839185095859525
+  - 0.5220071968527678
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+T_scanner_base_from_fixture:
+- - 0.9975358505057162
+  - -0.045643417842319005
+  - -0.05328377167345415
+  - 0.7922135381528255
+- - 0.03594954847366475
+  - 0.9847045059663485
+  - -0.17048399111085508
+  - 0.9015105207287241
+- - 0.06025045136287125
+  - 0.1681481095558419
+  - 0.9839185095859525
+  - 0.5220071968527678
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+scan_heatmap_extent_stringer_scanner_v2:
+  x_min: 0.3652
+  x_max: 0.7501
+  z_min: 0.3797
+  z_max: 0.594

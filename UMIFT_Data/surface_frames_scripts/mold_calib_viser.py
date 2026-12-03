@@ -49,7 +49,11 @@ from fixb_labels import Rp_to_pose7
 from mold_aware_runtime import DEFAULT_META, MoldAwareRuntime
 from mold_calib_check import (
     CSV_FIELDS,
+    append_tcp_record,
+    ensure_tcp_record,
+    format_tcp_save,
     expected_xyz,
+    nudge_fixture_transform,
     fit_rigid_offset,
     load_points,
     measure_contact,
@@ -61,7 +65,9 @@ from mold_calib_check import (
     rotvec_to_pose7,
     row_from_sample,
     spot_distance_mm,
+    tcp_record_row,
     tag_poses_in_fixture,
+    write_extrinsics_yaml,
 )
 from PyriteConfig.tasks.umift.workcell_frames import load_workcell_extrinsics
 
@@ -447,6 +453,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("--field", type=Path, default=None)
     parser.add_argument("--csv", type=Path, default=None)
+    parser.add_argument(
+        "--record-tcp",
+        type=Path,
+        default=None,
+        help="Append each typed label from the live TCP to this new CSV. No second RTDE client.",
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--robot-ip", default="192.168.1.2")
     parser.add_argument("--left-ip", default=DEFAULT_LEFT_IP)
@@ -467,7 +479,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--verify",
         type=Path,
         default=None,
-        help="Extrinsics yaml. Print live signed distance and tilt. Does not record or refit.",
+        help="Extrinsics yaml. Print live signed distance and tilt. --record-tcp still saves touches.",
     )
     parser.add_argument("--sd-mm", type=float, default=3.0)
     parser.add_argument("--normal-deg", type=float, default=5.0)
@@ -589,6 +601,105 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     show_shift = server.gui.add_checkbox("Show rigid translation arrow", initial_value=False)
     status = server.gui.add_markdown("Waiting for TCP.")
+    nudge_x = server.gui.add_slider("fixture x mm", min=-100.0, max=100.0, step=0.5, initial_value=0.0)
+    nudge_y = server.gui.add_slider("fixture y mm", min=-100.0, max=100.0, step=0.5, initial_value=0.0)
+    nudge_z = server.gui.add_slider("fixture z mm", min=-100.0, max=100.0, step=0.5, initial_value=0.0)
+    nudge_yaw = server.gui.add_slider("fixture yaw deg", min=-45.0, max=45.0, step=0.5, initial_value=0.0)
+    save_eye = server.gui.add_button("Save nudged extrinsics")
+    touch_sd = server.gui.add_markdown("Recorded touches: none loaded.")
+    T0 = np.array(extrinsics.T_fixture_from_right_base, dtype=np.float64, copy=True)
+    nudge_center = np.asarray(runtime.field.vertices, dtype=np.float64).mean(axis=0)
+    frame_T = {"T": T0.copy()}
+    eye_path = Path(extrinsics.path).resolve().parent / "layup_workcell_extrinsics_20261202_blue_eye.yaml"
+    recorded_handles: list = []
+
+    def recorded_rows() -> list[dict]:
+        path = args.record_tcp
+        if path is None or not Path(path).is_file():
+            return []
+        with open(path, newline="") as handle:
+            return [row for row in csv.DictReader(handle) if row.get("base_x_m")]
+
+    def current_T() -> np.ndarray:
+        with lock:
+            return np.array(frame_T["T"], copy=True)
+
+    def apply_nudge() -> None:
+        updated = nudge_fixture_transform(
+            T0,
+            np.array([nudge_x.value, nudge_y.value, nudge_z.value], dtype=np.float64) * 1e-3,
+            float(nudge_yaw.value),
+            nudge_center,
+        )
+        with lock:
+            frame_T["T"] = updated
+        refresh_recorded()
+
+    def refresh_recorded() -> None:
+        rows = recorded_rows()
+        T = current_T()
+        for handle in recorded_handles:
+            handle.remove()
+        recorded_handles.clear()
+        lines = []
+        sds = []
+        for i, row in enumerate(rows):
+            tcp6 = np.array(
+                [float(row[key]) for key in ("base_x_m", "base_y_m", "base_z_m", "base_rx", "base_ry", "base_rz")],
+                dtype=np.float64,
+            )
+            pose_fix = pose7_base_to_fixture(rotvec_to_pose7(tcp6), T).reshape(7)
+            queried = runtime.field.query(pose_fix[:3])
+            pos = np.asarray(pose_fix[:3], dtype=np.float64)
+            sd_mm = float(np.asarray(queried["sd"]).reshape(-1)[0]) * 1e3
+            sds.append(sd_mm)
+            color = PASS_COLOR if abs(sd_mm) <= 5.0 else FAIL_COLOR
+            name = f"/recorded/{i}_{row['label']}"
+            sphere = server.scene.add_icosphere(name, radius=0.006, color=color, position=tuple(pos.tolist()))
+            text = f"{row['label']}  sd={sd_mm:+.1f} mm"
+            label = server.scene.add_label(name + "/label", text, position=(pos[0], pos[1] - 0.012, pos[2]))
+            recorded_handles.append(sphere)
+            recorded_handles.append(label)
+            lines.append(text)
+        if not lines:
+            touch_sd.content = "Recorded touches: none loaded."
+            return
+        rms = float(np.sqrt(np.mean(np.square(sds))))
+        touch_sd.content = "\n\n".join(lines) + f"\n\nrms {rms:.1f} mm"
+
+    @nudge_x.on_update
+    @nudge_y.on_update
+    @nudge_z.on_update
+    @nudge_yaw.on_update
+    def _on_nudge(_event) -> None:
+        apply_nudge()
+
+    @save_eye.on_click
+    def _save_eye(_event) -> None:
+        target = eye_path.resolve()
+        if target == Path(extrinsics.path).resolve():
+            print(f"refusing to overwrite the loaded yaml {target}")
+            return
+        note = (
+            f"# Blue mold extrinsics, manual nudge {datetime.now().strftime('%Y-%m-%d %H:%M')}.\n"
+            f"# Parent: {extrinsics.path}\n"
+            f"# Slider offsets in the fixture frame, after yaw about the mesh centroid.\n"
+            f"# translation mm: {nudge_x.value:+.1f} {nudge_y.value:+.1f} {nudge_z.value:+.1f}\n"
+            f"# yaw about fixture +Y deg: {nudge_yaw.value:+.1f}\n"
+            f"# yaw center m: {nudge_center[0]:.6f} {nudge_center[1]:.6f} {nudge_center[2]:.6f}\n"
+            "# Orange and training-mold yamls are not modified.\n"
+            "# Convention: column vectors, v_a = T_a<-b @ v_b; units in meters.\n"
+        )
+        try:
+            write_extrinsics_yaml(extrinsics.raw, current_T(), target, note)
+        except RuntimeError as exc:
+            print(exc)
+            return
+        print(f"wrote {target}")
+        print(
+            f"offsets mm {nudge_x.value:+.1f} {nudge_y.value:+.1f} {nudge_z.value:+.1f}  "
+            f"yaw {nudge_yaw.value:+.1f} deg"
+        )
     shift_arrow = server.scene.add_arrows(
         "/shift",
         points=np.zeros((1, 2, 3)),
@@ -600,10 +711,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     touch_handles: list = []
     lock = threading.Lock()
+    refresh_recorded()
     state = {
         "line": "waiting for TCP",
         "left": "left arm not started",
         "sample": None,
+        "tcp6": None,
         "tcp_xyz": None,
         "next": len(read_touch_csv(csv_path)) if csv_path is not None else 0,
         "quit": False,
@@ -671,12 +784,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if tcp6 is None:
                     continue
                 pose7 = rotvec_to_pose7(tcp6)
-                sample = measure_contact(
-                    runtime, extrinsics.T_fixture_from_right_base, pose7
-                )
-                pose_fix = pose7_base_to_fixture(
-                    pose7, extrinsics.T_fixture_from_right_base
-                ).reshape(7)
+                T_now = current_T()
+                sample = measure_contact(runtime, T_now, pose7)
+                pose_fix = pose7_base_to_fixture(pose7, T_now).reshape(7)
                 tcp_xyz = np.asarray(pose_fix[:3], dtype=np.float64)
                 tcp_frame.position = tuple(tcp_xyz.tolist())
                 tcp_frame.wxyz = tuple(pose_fix[3:].tolist())
@@ -713,6 +823,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     )
                 with lock:
                     state["sample"] = sample
+                    state["tcp6"] = np.asarray(tcp6, dtype=np.float64).copy()
                     state["tcp_xyz"] = tcp_xyz
                     state["line"] = line
         except Exception as exc:
@@ -788,10 +899,40 @@ def main(argv: Optional[list[str]] = None) -> int:
             place_next()
             refresh_touches()
 
+    tcp_record_path = ensure_tcp_record(args.record_tcp) if args.record_tcp is not None else None
+
+    def record_tcp_loop() -> None:
+        while not state["quit"]:
+            try:
+                label = input("label> ").strip()
+            except EOFError:
+                state["quit"] = True
+                return
+            if label.lower() in {"q", "quit", "exit"}:
+                state["quit"] = True
+                return
+            if label == "":
+                print("Need a label.")
+                continue
+            with lock:
+                sample = state["sample"]
+                tcp6 = None if state["tcp6"] is None else np.array(state["tcp6"], copy=True)
+            if sample is None or tcp6 is None:
+                print("No TCP yet.")
+                continue
+            row = tcp_record_row(label, tcp6, sample)
+            append_tcp_record(tcp_record_path, row)
+            print(format_tcp_save(label, row, tcp_record_path), flush=True)
+            refresh_recorded()
+
     threading.Thread(target=live_loop, name="mold-calib-tcp", daemon=True).start()
     if not args.no_left:
         threading.Thread(target=left_loop, name="mold-calib-left", daemon=True).start()
-    if not verify:
+    if tcp_record_path is not None:
+        print(f"tcp record: {tcp_record_path}")
+        print("Type a label and press Enter. q finishes. Suggested: crown_center, x_near, x_far, crown_left, crown_right.")
+        threading.Thread(target=record_tcp_loop, name="mold-calib-tcp-record", daemon=True).start()
+    elif not verify:
         threading.Thread(target=record_loop, name="mold-calib-record", daemon=True).start()
     refresh_touches()
     port = int(server.get_port())
@@ -799,7 +940,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     print(f"extrinsics: {extrinsics.path}")
     print(f"viser http://127.0.0.1:{port}")
     print("Read-only. This process does not move either arm.")
-    if verify:
+    if tcp_record_path is not None:
+        print(f"Recording is on. Type a label and press Enter. Each save prints the label and the TCP.")
+        print("q finishes. Suggested: crown_center, x_near, x_far, crown_left, crown_right.")
+        if verify:
+            print("Verify display stays on. This file is separate from the six-point csv.")
+    elif verify:
         print("Verify only. No recording and no refit.")
         print("Live line is signed distance and tilt at the TCP.")
     else:
@@ -817,7 +963,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 left = state["left"]
                 touch = state["touch"]
             status.content = f"**Live** {line}\n\n{left}\n\n{touch}"
-            print(line, flush=True)
+            if tcp_record_path is None:
+                print(line, flush=True)
             time.sleep(1.0)
     except KeyboardInterrupt:
         state["quit"] = True
