@@ -149,7 +149,8 @@ def dispatch(path: str, query: dict):
 
 
 ACP = Path("/mnt/data/umidata/ft/datasets/blue_stringer_evals/acp_replay_buffer.zarr")
-BAGS = Path("/mnt/data/umidata/ft/datasets/blue_stringer_evals/bags")
+ZARR = Path("/mnt/data/umidata/ft/datasets/blue_stringer_evals/zarr")
+DATA_TAG = Path("/mnt/data/umidata/ft/datasets/blue_stringer_evals/tag_traj")
 T_NPY = ROOT / "mold_registration" / "T_traj_from_scan.npy"
 PER_T = ROOT / "mold_registration" / "per_episode_T.json"
 PAD_S = 5.0
@@ -164,8 +165,7 @@ class BlueView:
         self._stamps = None
         self._per_t = None
         self._tg = None
-        self._manifests: dict = {}
-        self._raws: dict = {}
+        self._color: dict = {}
 
     def count(self) -> int:
         return len(self.stamps())
@@ -202,19 +202,17 @@ class BlueView:
         moved = (delta[:3, :3] @ verts.T).T + delta[:3, 3]
         return moved, faces, float(np.linalg.norm(delta[:3, 3]) * 1000.0)
 
-    def frame_times(self, episode: int) -> np.ndarray:
-        frames = self._bag(episode)[0]["streams"]["color"]["frames"]
-        t0 = float(frames[0]["timestamp_sec"])
-        rel = np.array([float(frame["timestamp_sec"]) - t0 for frame in frames])
-        return rel + PAD_S
-
-    def _bag(self, episode: int):
+    def _color_group(self, episode: int):
         stamp = self.stamps()[episode]
-        if stamp not in self._manifests:
-            path = BAGS / f"{stamp}_camera"
-            self._manifests[stamp] = json.loads((path / "manifest.json").read_text())
-            self._raws[stamp] = np.memmap(path / "color.raw", dtype=np.uint8, mode="r")
-        return self._manifests[stamp], self._raws[stamp]
+        if stamp not in self._color:
+            import zarr
+
+            self._color[stamp] = zarr.open(str(ZARR / f"{stamp}_unified.zarr"), "r")["camera/color"]
+        return self._color[stamp]
+
+    def frame_times(self, episode: int) -> np.ndarray:
+        rel = np.asarray(self._color_group(episode)["timestamp_sec_relative"]).reshape(-1)
+        return rel - float(rel[0]) + PAD_S
 
     def episode(self, episode: int) -> dict:
         import zarr
@@ -236,13 +234,13 @@ class BlueView:
         fstep = max(1, int(np.ceil(len(wrench) / 1200)))
         fidx = np.arange(0, len(wrench), fstep)
         force = np.linalg.norm(wrench[fidx, :3], axis=1)
-        sig = np.arange(0, len(pose), max(1, int(np.ceil(len(pose) / 1200))))
-        return {
+        payload = {
             "episode": episode,
             "r4": True,
             "r4vt": False,
             "excluded": False,
             "gap": False,
+            "labels": False,
             "frame_t": np.round(self.frame_times(episode), 3).tolist(),
             "path_t": np.round(robot_t[idx] - t0, 3).tolist(),
             "path": np.round(path, 4).tolist(),
@@ -250,12 +248,6 @@ class BlueView:
             "foot": np.round(moved[nn], 4).tolist(),
             "force_t": np.round(wrench_t[fidx] - t0, 3).tolist(),
             "force": np.round(force, 2).tolist(),
-            "sig_t": np.round(robot_t[sig] - t0, 3).tolist(),
-            "v1": [0.0] * len(sig),
-            "v2": [0.0] * len(sig),
-            "n": [0.0] * len(sig),
-            "fn_t": np.round(wrench_t[fidx] - t0, 3).tolist(),
-            "fn": np.round(force, 2).tolist(),
             "residual_mm": self.residual(episode),
             "placement_mm": round(shift_mm, 1),
             "mesh": {
@@ -267,6 +259,16 @@ class BlueView:
                 "k": faces[:, 2].astype(int).tolist(),
             },
         }
+        import view_oct
+
+        view_oct.attach_virtual_target(payload, pose[:, :3], view_oct.virtual_target_xyz(ep), idx)
+        old = (view_oct.UNIFIED_DIR, view_oct.TAG_DIR)
+        view_oct.UNIFIED_DIR, view_oct.TAG_DIR = ZARR, DATA_TAG
+        try:
+            view_oct.attach_raw_odom(payload, self.stamps()[episode])
+        finally:
+            view_oct.UNIFIED_DIR, view_oct.TAG_DIR = old
+        return payload
 
     def handle(self, handler, path: str, args: dict) -> None:
         try:
@@ -278,17 +280,14 @@ class BlueView:
             handler._send(404, b'{"error":"missing episode"}', "application/json")
             return
         if path == "/api/frame":
-            manifest, raw = self._bag(episode)
-            color = manifest["streams"]["color"]
-            frames = color["frames"]
             try:
                 index = int(args.get("i", "0"))
             except ValueError:
                 index = 0
-            index = int(np.clip(index, 0, len(frames) - 1))
-            frame = frames[index]
-            blob = np.asarray(raw[frame["offset"] : frame["offset"] + frame["length"]])
-            rgb = blob.reshape(int(color["height"]), int(color["width"]), 3)
+            color = self._color_group(episode)
+            n = int(color["frames"].shape[0])
+            index = int(np.clip(index, 0, n - 1))
+            rgb = np.asarray(color["frames"][index])
             from io import BytesIO
 
             from PIL import Image
@@ -339,8 +338,91 @@ class BlueView:
             '  if (d.gap) parts.push("RGB/depth gap > 0.5 s");',
         )
         page = page.replace(
-            "ep.max = counts.r4 - 1;",
-            "ep.max = (counts.blue || counts.r4) - 1;",
+            "ep.max = counts.r4 - 1;\n  show(false);",
+            "ep.max = (counts.blue || counts.r4) - 1;\n"
+            "  const q = new URLSearchParams(location.search);\n"
+            "  if (q.has(\"ep\")) ep.value = q.get(\"ep\");\n"
+            "  if (q.has(\"fi\")) window.blueSeek = +q.get(\"fi\");\n"
+            "  show(false);",
+        )
+        page = page.replace(
+            "function sceneTraces(d) {",
+            "function blueLegend(traces) {\n"
+            "  if (mode !== \"blue\") return traces;\n"
+            "  const spec = {\n"
+            "    tcp: [\"measured TCP\", \"#3498db\"],\n"
+            "    foot: [\"foot on placed mold\", \"#f4d03f\"],\n"
+            "    \"virtual target\": [\"virtual target\", \"#f5b7ff\"],\n"
+            "    t265: [\"t265\", \"#ff9f1a\"]\n"
+            "  };\n"
+            "  traces.forEach(tr => {\n"
+            "    if (tr.name === \"measured TCP\") tr.showlegend = false;\n"
+            "    if ((tr.name === \"virtual target\" || tr.name === \"t265\") && tr.visible === false) tr.visible = \"legendonly\";\n"
+            "    const s = spec[tr.name];\n"
+            "    if (!s) return;\n"
+            "    tr.name = s[0];\n"
+            "    tr.showlegend = true;\n"
+            "    if (tr.line) tr.line.color = s[1];\n"
+            "  });\n"
+            "  return traces;\n"
+            "}\n"
+            "function sceneTraces(d) {",
+        )
+        page = page.replace(
+            'await Plotly.react("view3d", sceneTraces(d), sceneLayout(), {responsive: true});',
+            'await Plotly.react("view3d", blueLegend(sceneTraces(d)), sceneLayout(), {responsive: true});',
+        )
+        page = page.replace(
+            '  const force = line(d.force_t, d.force, "||F||", "#e67e22", "x2");\n'
+            "  if (!d.r4) {",
+            '  const force = line(d.force_t, d.force, "||F||", "#e67e22", "x2");\n'
+            "  if (d.labels === false) return [force];\n"
+            "  if (!d.r4) {",
+        )
+        page = page.replace(
+            '  const top = d.r4 ? "v1, v2 (m/s)" : "step in current TCP (m)";\n'
+            '  const bot = d.r4 ? "n (m)" : "step rotation (deg)";',
+            '  const top = d.labels === false ? "no labels" : (d.r4 ? "v1, v2 (m/s)" : "step in current TCP (m)");\n'
+            '  const bot = d.labels === false ? "no labels" : (d.r4 ? "n (m)" : "step rotation (deg)");',
+        )
+        page = page.replace(
+            "  if (!keepFrame) fi = 0;\n",
+            "  if (!keepFrame) fi = 0;\n"
+            "  if (window.blueSeek != null) { fi = window.blueSeek; window.blueSeek = null; }\n",
+        )
+        page = page.replace(
+            '  wrist.src = "/api/frame?ep=" + data.episode + "&i=" + fi;',
+            "  if (mode === \"blue\") preloadBlue(data.episode, data.frame_t.length);\n"
+            "  const hit = mode === \"blue\" ? blueFrames.imgs[fi] : null;\n"
+            "  wrist.src = (hit && hit.complete && hit.naturalWidth) ? hit.src"
+            ' : ("/api/frame?ep=" + data.episode + "&i=" + fi + "&mode=" + mode);',
+        )
+        page = page.replace(
+            "function paintCursor() {",
+            "const blueFrames = {ep: -1, imgs: []};\n"
+            "function preloadBlue(ep, n) {\n"
+            "  if (blueFrames.ep === ep && blueFrames.imgs.length === n) return;\n"
+            "  blueFrames.ep = ep;\n"
+            "  blueFrames.imgs = new Array(n);\n"
+            "  let i = 0;\n"
+            "  (function pump() {\n"
+            "    if (blueFrames.ep !== ep) return;\n"
+            "    for (let k = 0; k < 6 && i < n; k++, i++) {\n"
+            "      const img = new Image();\n"
+            "      img.src = \"/api/frame?ep=\" + ep + \"&i=\" + i + \"&mode=blue\";\n"
+            "      blueFrames.imgs[i] = img;\n"
+            "    }\n"
+            "    if (i < n) setTimeout(pump, 0);\n"
+            "  })();\n"
+            "}\n"
+            "function paintCursor() {",
+        )
+        page = page.replace(
+            'if (d.residual_mm != null) parts.push("registration " + d.residual_mm.toFixed(2)'
+            ' + " mm, placement " + (d.placement_mm || 0).toFixed(1) + " mm");\n',
+            'if (d.labels === false) parts.push("no labels");\n'
+            '  if (d.residual_mm != null) parts.push("registration " + d.residual_mm.toFixed(2)'
+            ' + " mm, placement " + (d.placement_mm || 0).toFixed(1) + " mm");\n',
         )
         return page
 
@@ -351,11 +433,15 @@ def _view_check() -> None:
     a = view.episode(0)
     b = view.episode(5)
     assert a["residual_mm"] > 5 and len(a["path"]) > 10
-    assert len(a["foot"]) == len(a["path"])
+    assert len(a["foot"]) == len(a["path"]) and a["labels"] is False and "v1" not in a
+    assert a["vt"] and a["odom"]
     assert abs(a["mesh"]["x"][0] - b["mesh"]["x"][0]) > 1e-4
+    rgb = np.asarray(view._color_group(3)["frames"][677])
+    assert float(rgb.mean()) > 40
     source = Path(__file__).with_name("view_oct.py").read_text()
     page = view.patch_page(source)
     assert 'id="blue"' in page and 'id="blue"' not in source
+    assert "measured TCP" in page and "no labels" in page and "preloadBlue" in page
     print("view-check ok", [round(view.residual(i), 1) for i in range(6)], "shift0", a["placement_mm"])
 
 
