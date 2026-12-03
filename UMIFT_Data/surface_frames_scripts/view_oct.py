@@ -2,8 +2,10 @@
 """October stringer_v3.5 viewer.
 
   python UMIFT_Data/surface_frames_scripts/view_oct.py
+  python UMIFT_Data/surface_frames_scripts/view_oct.py --blue
 
 http://127.0.0.1:8765
+  --blue adds blue_episode_0-5. Without the flag the page is unchanged.
   r1rel  source zarr, one-step motion in the current tool frame (standard BC)
   r4     mold copy with v1, v2, n and tilt
   r4vt   corrected-pose copy; n is the virtual-target depth. Episodes 35 and 44 are excluded.
@@ -852,6 +854,8 @@ class Handler(BaseHTTPRequestHandler):
     manifests: dict = {}
     raws: dict = {}
     bag_dir: Path = BAG_DIR
+    page = None
+    blue = None
 
     def log_message(self, fmt, *args):
         return
@@ -886,19 +890,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/":
-            self._send(200, PAGE.encode(), "text/html; charset=utf-8")
+            page = PAGE if self.page is None else self.page
+            self._send(200, page.encode(), "text/html; charset=utf-8")
             return
         if path == "/api/meta":
-            body = json.dumps(
-                {
-                    "counts": {
-                        "r1rel": len(self.ids_orig),
-                        "r4": len(self.ids_r4),
-                        "r4vt": len(self.ids_r4vt),
-                    },
-                    "mesh": self.mesh,
-                }
-            ).encode()
+            counts = {
+                "r1rel": len(self.ids_orig),
+                "r4": len(self.ids_r4),
+                "r4vt": len(self.ids_r4vt),
+            }
+            if self.blue is not None:
+                counts["blue"] = self.blue.count()
+            body = json.dumps({"counts": counts, "mesh": self.mesh}).encode()
             self._send(200, body, "application/json")
             return
         if path not in ("/api/episode", "/api/frame"):
@@ -906,6 +909,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         args = self._args()
         mode = args.get("mode", "r4")
+        if mode == "blue" and self.blue is not None:
+            self.blue.handle(self, path, args)
+            return
         r4 = mode != "r1rel"
         if mode == "r4vt":
             ids = self.ids_r4vt
@@ -1012,7 +1018,17 @@ def main() -> None:
         default=Path(os.environ.get("UMIFT_OCT_BAGS", str(BAG_DIR))),
         help="Camera bags root. Default is UMIFT_OCT_BAGS, then stringer_v3.5/bags.",
     )
+    parser.add_argument(
+        "--blue",
+        action="store_true",
+        help="Serve blue_episode_0-5 from heldout_blue_loader. Off leaves the page unchanged.",
+    )
     args = parser.parse_args()
+    if args.blue:
+        import heldout_blue_loader
+
+        Handler.blue = heldout_blue_loader.BlueView()
+        Handler.page = Handler.blue.patch_page(PAGE)
     Handler.bag_dir = args.bags_dir
     field = np.load(FIELD)
     vertices, faces = decimate_mesh(field["vertices"], field["faces"], field["is_apron"])
