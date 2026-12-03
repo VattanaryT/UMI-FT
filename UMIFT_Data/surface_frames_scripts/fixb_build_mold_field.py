@@ -277,7 +277,10 @@ def main() -> int:
     axs[0].set_title("t1 (heat-gradient tangent), x-z view")
     for a, k, title in ((axs[1], 0, "k1 [1/m]"), (axs[2], 1, "k2 [1/m]")):
         lim = np.percentile(np.abs(feats[:, k]), 98)
-        sc = a.scatter(V[:, 0], V[:, 2], c=feats[:, k], s=1, cmap="RdBu", vmin=-lim, vmax=lim)
+        values = np.asarray(feats[:, k], dtype=np.float64).reshape(-1)
+        sc = a.scatter(
+            V[:, 0], V[:, 2], c=values, s=1, cmap="RdBu", vmin=-float(lim), vmax=float(lim)
+        )
         plt.colorbar(sc, ax=a)
         a.set_title(title)
     for a in axs:
