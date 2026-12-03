@@ -1447,7 +1447,11 @@ def main():
         "use_audio": False,
         "gripper_lookahead_steps": 0,  # how many steps to look ahead for gripper action
         "set_wrench_fb_to_zero": False,
-        "set_depth_to_zero": True,  # do not feed depth; October v3.5 tests run RGB only
+        "set_depth_to_zero": True,  # overridden False when ffsA_depth is on
+        # depth_0 = FFS depth + approach-A defect, same baseline as stringer_v4_ffsA_reviewed.
+        "ffsA_depth": True,
+        "ffsA_baseline_npz": "/mnt/data/umidata/ft/ffs_depth_proto/policy_inputs/stringer_v4/baseline_all.npz",
+        "ffsA_frame_stride": None,
         "test_nominal_target": False,  # False to follow virtual target
         "test_nominal_target_stiffness": -1,  # -1, for a 'no force case'. 1500, for a quick test without force.
         "fix_orientation": False,
@@ -1459,7 +1463,7 @@ def main():
         "keyence_ws": "/home/boeing/keyence_scan_ws",
         "keyence_python": "/home/boeing/keyence_scan_ws/.venv/bin/python",
         # Reference / "low" surface PLY for compare_pointcloud_distance --low
-        "layup_eval_low_ply": "/mnt/data/boeing/scans/scan_20261011_161311/merged.ply",
+        "layup_eval_low_ply": "/mnt/data/boeing/scans/v4_testing/merged.ply",
         # Right-arm IP for capturing episode-start joints (RTDE receive).
         "layup_eval_right_ip": "192.168.1.2",
         # Periodic mid-episode Keyence layup scan interrupts
@@ -1484,8 +1488,7 @@ def main():
         # are enabled automatically. dry_run forces δn to a positive hover height.
         "mold_aware_dry_run": False,
         "mold_aware_field_npz": (
-            "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/"
-            "shared/fixb_field.npz"
+            "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz"
         ),
         "mold_aware_abort_on_safety": True,
         # Read only when the checkpoint action is r4vt. Ignored for r1rel.
@@ -1630,6 +1633,15 @@ def main():
         _dataset_path_cfg = str(
             getattr(_payload["cfg"].task, "dataset_path", "") or ""
         )
+        _follow_cfg = str(
+            getattr(getattr(_payload["cfg"].task, "dataset", None), "follow_path", "")
+            or ""
+        )
+        if "V4-FIELD-SMOOTH" in _task_name or "v4_follow_frames_smooth" in _follow_cfg:
+            os.environ["UMIFT_V4_FIELD_CAUSAL"] = "1"
+            print(
+                "[follow] causal lookup on: 50 ms lag, next rgb already in the buffer"
+            )
     except Exception as exc:
         print_red(f"[mold] could not read task name from ckpt ({exc}); mold_aware off")
         _task_name = ""
@@ -1964,6 +1976,18 @@ def main():
             "audio_device_id": pipeline_para["audio_device_id"],
         }
 
+    use_ffsA = bool(control_para.get("ffsA_depth", False))
+    if use_ffsA:
+        if depth_query_size is None:
+            raise ValueError("ffsA_depth=True but the checkpoint has no depth_0 input")
+        if not control_para.get("ffsA_baseline_npz"):
+            raise ValueError("ffsA_depth=True needs control_para['ffsA_baseline_npz']")
+        if not pipeline_para["use_layup_env"]:
+            raise ValueError("ffsA_depth needs the layup env (pyrealsense2 D405)")
+        if control_para["set_depth_to_zero"]:
+            control_para["set_depth_to_zero"] = False
+            print("[ffsA] set_depth_to_zero overridden -> False")
+        print(f"[ffsA] depth_0 = FFS depth + approach-A defect; baseline {control_para['ffsA_baseline_npz']}")
     if pipeline_para["use_layup_env"]:
         realsense_serial = resolve_realsense_serial(
             pipeline_para["hardware_config_path"]
@@ -1981,6 +2005,7 @@ def main():
             vision_key=vision_key,
             realsense_serial=realsense_serial,
             capture_depth=not bool(control_para["set_depth_to_zero"]),
+            ffsA_depth=use_ffsA,
         )
     else:
         env = ManipServerUMIFTEnv(
@@ -1994,6 +2019,26 @@ def main():
         )
 
     env.reset()
+
+    ffsA_source = None
+    if use_ffsA:
+        from PyriteEnvSuites.envs.task.ffsA_obs import FfsAConfig, FfsADepthSource
+
+        stride = control_para.get("ffsA_frame_stride") or int(round(3 * control_para["slow_down_factor"]))
+        ffsA_source = FfsADepthSource(
+            FfsAConfig(baseline_npz=str(control_para["ffsA_baseline_npz"]), frame_stride=int(stride)),
+            stream_info=env.get_d405_stream_info(),
+            T_fixture_from_right_base=load_workcell_extrinsics().T_fixture_from_right_base,
+            pose_at=env.get_tcp_pose_at,
+            server_now_s=lambda: env.current_hardware_time_s,
+        )
+        ffsA_source.start()
+        env.attach_ffsA_source(ffsA_source)
+        if not ffsA_source.wait_first_result(timeout_s=60.0):
+            raise RuntimeError(
+                f"[ffsA] no result within 60 s: {ffsA_source.summary()} (log {ffsA_source.log_path})"
+            )
+        print(ffsA_source.summary())
 
     # Periodic mid-episode scan interrupts (see
     # control_para["periodic_scan_*"] above). run_layup_scan_periodic() is
@@ -2660,6 +2705,12 @@ def main():
             )
 
         episode_initial_time_s = env.current_hardware_time_s
+        if os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on"):
+            from v4_field_runtime import reset_online_carry
+
+            reset_online_carry()
+        if ffsA_source is not None:
+            ffsA_source.reset()
         last_scan_time_s = -float("inf")
         killer = GracefulKiller()
         if policy_hold:
@@ -2791,12 +2842,24 @@ def main():
                     ]
             from mold_aware_runtime import align_obs_to_image
 
+            # Keep the poses that are newer than the image. The packer smooth
+            # needs that half-window, and align_obs trims them away.
+            _v4_pose = _v4_time = None
+            if os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on") and "ts_pose_fb_0" in obs_raw:
+                _v4_pose = np.asarray(obs_raw["ts_pose_fb_0"], dtype=np.float64).copy()
+                _v4_time = np.asarray(obs_raw["robot_time_stamps_0"], dtype=np.float64).copy()
             align_report = align_obs_to_image(
                 obs_raw,
                 id_list,
                 hardware_now_s=env.current_hardware_time_s,
                 wall_now_s=time.time(),
             )
+            if _v4_pose is not None:
+                from v4_field_runtime import ingest_base_poses, set_packer_query_time
+
+                ingest_base_poses(_v4_pose, _v4_time, obs_raw.get("rgb_time_stamps_0"))
+                if "robot_time_stamps_0" in obs_raw and len(obs_raw["robot_time_stamps_0"]):
+                    set_packer_query_time(float(np.asarray(obs_raw["robot_time_stamps_0"]).reshape(-1)[-1]))
             if align_report is not None and align_report.get("pose_ms") is not None:
                 wrench_ms = align_report["wrench_ms"]
                 wrench_txt = "n/a" if wrench_ms is None else f"{wrench_ms:.1f} ms"

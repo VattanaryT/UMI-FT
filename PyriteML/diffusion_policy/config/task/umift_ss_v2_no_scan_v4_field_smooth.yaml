@@ -1,0 +1,12 @@
+# His umift_ss_v2_no_scan recipe. Reference and virtual-target positions use
+# the causal follow frame (50 ms lag, no future samples, packer smoothing).
+#   task=umift_ss_v2_no_scan_v4_field_smooth
+defaults:
+  - umift_ss_v2_no_scan
+  - _self_
+
+name: UMIFT-SS-V2-NO-SCAN-V4-FIELD-SMOOTH
+
+dataset:
+  _target_: diffusion_policy.dataset.v4_field_dataset.UmiFTDatasetV4Field
+  follow_path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/v4_follow_frames_smooth.npz
