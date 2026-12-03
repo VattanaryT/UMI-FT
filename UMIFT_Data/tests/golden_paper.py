@@ -40,12 +40,14 @@ V4_CKPT = "/mnt/data/umidata/ft/training_outputs/v4_field_smooth/latest.ckpt"
 R1REL_ROOT = "/home/boeing/umi_ft_ws/worktrees/UMI-FT-r1rel_local"
 V4_ROOT = "/home/boeing/umi_ft_ws/worktrees/UMI-FT-v4_launch_guard"
 NODEPTH_ROOT = "/home/boeing/umi_ft_ws/worktrees/UMI-FT-v4_nodepth"
-EYE = (
-    R1REL_ROOT
-    + "/PyriteConfig/tasks/umift/layup_workcell_extrinsics_20261202_blue_eye.yaml"
+# Those checkouts are gone. The yamls live on surface_frame and are the same bytes.
+_CFG = (
+    "/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/"
+    "PyriteConfig/tasks/umift"
 )
-OCTOBER = R1REL_ROOT + "/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml"
-ORANGE = V4_ROOT + "/PyriteConfig/tasks/umift/layup_workcell_extrinsics_20261116_orange.yaml"
+EYE = _CFG + "/layup_workcell_extrinsics_20261202_blue_eye.yaml"
+OCTOBER = _CFG + "/layup_workcell_extrinsics.yaml"
+ORANGE = _CFG + "/layup_workcell_extrinsics_20261116_orange.yaml"
 
 CAPS = {
     "UMIFT_V4_FIELD": "1",
@@ -118,9 +120,7 @@ CASES = {
             "UMIFT_HIST_STIFFNESS": "1",
             "UMIFT_FFSA_DEPTH": "0",
             "UMIFT_V4_FIELD_NPZ": V4_FIELD,
-            "UMIFT_WORKCELL_EXTRINSICS": (
-                NODEPTH_ROOT + "/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml"
-            ),
+            "UMIFT_WORKCELL_EXTRINSICS": OCTOBER,
         },
         "zero_depth": True,
     },
