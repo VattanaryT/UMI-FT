@@ -12,6 +12,8 @@ from PyriteEnvSuites.env_runners.policy_start_pose import (
     POLICY_START_ENV,
     POS_TOL_M,
     WRIST3_LIMIT_RAD,
+    demo_lookback_enabled,
+    demo_lookback_poses,
     allow_normal_gap,
     arrival_error,
     consecutive_rotation_deg,
@@ -228,6 +230,35 @@ def test_runner_checks_before_the_prompt_and_holds_the_lookback():
     wait_fn = src.split("def _wait_policy_descent", 1)[1].split("\ndef ", 1)[0]
     assert wait_fn.find("if retried:") < wait_fn.find("raise RuntimeError")
     confirm_fn = src.split("def confirm_policy_start_reached", 1)[1].split("\ndef ", 1)[0]
-    assert "Continuing to the 8 s hold." in confirm_fn
+    assert "Continuing to the 8 s lookback." in confirm_fn
     assert "UMIFT_POLICY_START_EPISODE" in src or "read_policy_start_episode" in src
     assert "max_rot_step_deg" in src
+    assert "demo_lookback_poses" in src
+    assert "UMIFT_LEAD_IN_S walks away along +t2." in src
+
+
+def test_demo_lookback_is_off_by_default_and_ends_on_the_index(tmp_path):
+    assert not demo_lookback_enabled({})
+    assert demo_lookback_enabled({"UMIFT_DEMO_LOOKBACK": "1"})
+    n = 2000
+    times = np.arange(n, dtype=np.float64) * 0.005
+    pose = np.zeros((n, 7), dtype=np.float64)
+    pose[:, 0] = np.linspace(0.0, 1.0, n)
+    pose[:, 3] = 1.0
+    root = zarr.open(str(tmp_path / "buf.zarr"), mode="w")
+    episode = root.create_group("data/episode_9")
+    episode["ts_pose_fb_0"] = pose
+    episode["robot_time_stamps_0"] = times
+    end = 1600
+    played, stamps, hold = demo_lookback_poses(tmp_path / "buf.zarr", 9, end, seconds=8.0, hz=15.0)
+    assert hold == 0.0
+    assert np.allclose(played[-1], pose[end])
+    assert abs(stamps[-1] - 8.0) < 1e-6
+    assert played[0, 0] < played[-1, 0]
+    short, short_stamps, short_hold = demo_lookback_poses(
+        tmp_path / "buf.zarr", 9, 10, seconds=8.0
+    )
+    assert short_hold > 7.0
+    assert np.allclose(short[-1], pose[10])
+    assert np.allclose(short[0], short[1])
+    assert abs(short_stamps[-1] - 8.0) < 1e-6

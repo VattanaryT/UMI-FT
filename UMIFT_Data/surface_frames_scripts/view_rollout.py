@@ -33,6 +33,15 @@ LIFTOS_CKPT = (
 )
 ROLL_INDEX = 6016
 DEMO_START = 1220
+# Pose index where that hardware run's demo clock starts. Demo time then
+# advances as wall time / slow_down_factor.
+START_INDEX = {
+    "2026-11-24_liftos_hw_pe_guard": 1220,
+    "2026-11-24_liftos_hw_pe_dnbias": 1220,
+    "2026-11-24_liftos_hw_pe_dnbias_i5600": 5600,
+    "2026-11-24_liftos_hw_pose_ensemble": 1220,
+    "2026-11-24_liftos_hw_pe_sd6": 1220,
+}
 PORTS = (8810, 8811, 8812)
 
 os.environ.setdefault("UMIFT_WORKCELL_EXTRINSICS", EXTRINSICS)
@@ -263,6 +272,20 @@ def _series(path: Path) -> dict:
         demo_pos, np.asarray(spec["origin"]), np.asarray(spec["axes"])
     )[0]
     overlay = bool(np.linalg.norm(start_pos - demo_local) < 0.015)
+    start_idx = START_INDEX.get(path.name)
+    demo_idx: list[int] = []
+    demo_seg: list = []
+    if start_idx is not None and rows and start_idx < len(demo["time"]):
+        slow = float(group.attrs.get("slow_down_factor", 2.0))
+        origin = float(demo["time"][start_idx])
+        for row in rows:
+            demo_idx.append(_nearest(demo["time"], origin + (row["t"] - t0) / slow))
+        lo, hi = int(start_idx), int(demo_idx[-1])
+        if hi < lo:
+            lo, hi = hi, lo
+        _, full = pose7_to_Rp(demo["pose"])
+        step = max(1, (hi - lo) // 400)
+        demo_seg = full[lo : hi + 1 : step].tolist()
     return {
         "name": path.name,
         "ckpt": str(group.attrs.get("ckpt_path", "")),
@@ -290,6 +313,9 @@ def _series(path: Path) -> dict:
         "cmd_path": [row["cmd_path"] for row in rows],
         "meas_path": [row["meas_path"] for row in rows],
         "demo": demo["xyz"][::1].tolist(),
+        "demo_seg": demo_seg,
+        "demo_idx": demo_idx,
+        "start_idx": start_idx,
         "roll": demo["roll"].tolist(),
     }
 
@@ -707,8 +733,9 @@ PAGE = """<!doctype html>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   body { margin: 0; font: 14px/1.4 sans-serif; background: #16181d; color: #e8eaed; }
-  header { display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: #22262e; }
-  select, input { background: #111; color: #eee; border: 1px solid #444; padding: 4px 6px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 14px; background: #22262e; }
+  select, input, button { background: #111; color: #eee; border: 1px solid #444; padding: 4px 8px; }
+  button { cursor: pointer; }
   main { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 8px; }
   .full { grid-column: 1 / -1; }
   .plots { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
@@ -721,6 +748,13 @@ PAGE = """<!doctype html>
 <header>
   <label>Rollout <select id="run"></select></label>
   <label>Horizon <input id="h" type="range" min="0" max="0" value="0"></label>
+  <button id="play" type="button">Play</button>
+  <label>Speed <select id="speed">
+    <option value="0.5">0.5x</option>
+    <option value="1" selected>1x</option>
+    <option value="2">2x</option>
+  </select></label>
+  <label><input id="seg" type="checkbox"> ep9 segment</label>
   <span id="readout">—</span>
 </header>
 <main>
@@ -748,7 +782,12 @@ let series = null;
 let mesh = null;
 let preds = {};
 let demoTimer = null;
-let scrubTimer = null;
+let imgTimer = null;
+let playTimer = null;
+let playing = false;
+let imgAt = 0;
+let blobs = {};
+let preloadGen = 0;
 let drawn = false;
 const VIEW = {mesh: 0, demo: 1, roll: 2, foot: 3, later: 4, exec: 5, cmd: 6, meas: 7, here: 8,
   predDn: 9, predVt: 10, logDn: 11, logVt: 12};
@@ -798,20 +837,128 @@ async function loadRuns() {
   if (runs.length) loadSeries(runs[0]);
 }
 
+function demoRows() {
+  const seg = document.getElementById("seg");
+  if (seg && seg.checked && series.demo_seg && series.demo_seg.length) return series.demo_seg;
+  return series.demo;
+}
+function footBox(foot) {
+  const xs = foot.map(p => p[0]);
+  const zs = foot.map(p => p[2]);
+  const minx = Math.min(...xs), maxx = Math.max(...xs);
+  const minz = Math.min(...zs), maxz = Math.max(...zs);
+  const cx = (minx + maxx) / 2, cz = (minz + maxz) / 2;
+  const half = Math.max(maxx - minx, maxz - minz, 0.02) * 0.62;
+  return {x: [cx - half, cx + half], y: [cz - half, cz + half]};
+}
+function dropBlobs() {
+  Object.values(blobs).forEach(url => URL.revokeObjectURL(url));
+  blobs = {};
+  preloadGen += 1;
+}
+function showCameras(horizon) {
+  const name = encodeURIComponent(series.name);
+  ["wrist", "center"].forEach(cam => {
+    const key = series.name + "|" + cam + "|" + horizon;
+    document.getElementById(cam).src = blobs[key] || `/img?run=${name}&cam=${cam}&h=${horizon}`;
+  });
+}
+function queueCameras(horizon) {
+  const now = performance.now();
+  if (now - imgAt >= 50) {
+    imgAt = now;
+    showCameras(horizon);
+    return;
+  }
+  clearTimeout(imgTimer);
+  imgTimer = setTimeout(() => {
+    imgAt = performance.now();
+    showCameras(series.h[+document.getElementById("h").value]);
+  }, 50);
+}
+function preloadImages() {
+  const gen = preloadGen;
+  const name = series.name;
+  const jobs = [];
+  series.h.forEach(h => ["wrist", "center"].forEach(cam => jobs.push([cam, h])));
+  let active = 0;
+  function pump() {
+    if (gen !== preloadGen) return;
+    while (active < 4 && jobs.length) {
+      active += 1;
+      const job = jobs.shift();
+      const cam = job[0], h = job[1];
+      const key = name + "|" + cam + "|" + h;
+      fetch(`/img?run=${encodeURIComponent(name)}&cam=${cam}&h=${h}`)
+        .then(r => r.ok ? r.blob() : null)
+        .then(b => { if (b && gen === preloadGen) blobs[key] = URL.createObjectURL(b); })
+        .catch(() => {})
+        .finally(() => { active -= 1; pump(); });
+    }
+  }
+  pump();
+}
+function pause() {
+  playing = false;
+  clearTimeout(playTimer);
+  const button = document.getElementById("play");
+  if (button) button.textContent = "Play";
+}
+function stepDelay(index) {
+  const t = series.t;
+  const next = Math.min(index + 1, t.length - 1);
+  const dt = Math.max(0.05, (t[next] - t[index]) || 0.8);
+  return dt / (+document.getElementById("speed").value || 1) * 1000;
+}
+function playTick() {
+  if (!playing || !series) return;
+  const slider = document.getElementById("h");
+  if (+slider.value >= +slider.max) { pause(); return; }
+  slider.value = String(+slider.value + 1);
+  scrub(+slider.value);
+  playTimer = setTimeout(playTick, stepDelay(+slider.value));
+}
+function togglePlay() {
+  if (playing) { pause(); return; }
+  const slider = document.getElementById("h");
+  if (+slider.value >= +slider.max) slider.value = "0";
+  playing = true;
+  document.getElementById("play").textContent = "Pause";
+  scrub(+slider.value);
+  playTimer = setTimeout(playTick, stepDelay(+slider.value));
+}
+function applyDemo() {
+  if (!series || !drawn) return;
+  const rows = demoRows();
+  const cols = xyzOf(rows);
+  Plotly.restyle("view", {x: [cols.x], y: [cols.y], z: [cols.z]}, [VIEW.demo]);
+  Plotly.restyle("foot", {x: [rows.map(p => p[0])], y: [rows.map(p => p[2])]}, [0]);
+}
+
 async function loadSeries(name) {
+  pause();
+  dropBlobs();
   series = await (await fetch("/api/series?run=" + encodeURIComponent(name))).json();
   const slider = document.getElementById("h");
   slider.max = String(Math.max(0, series.h.length - 1));
   slider.value = "0";
   slider.oninput = () => {
-    clearTimeout(scrubTimer);
-    scrubTimer = setTimeout(() => scrub(+slider.value), 100);
+    pause();
+    const index = +slider.value;
+    scrubPlots(index);
+    queueCameras(series.h[index]);
   };
+  const seg = document.getElementById("seg");
+  seg.checked = false;
+  seg.disabled = !(series.demo_seg && series.demo_seg.length);
+  seg.onchange = applyDemo;
+  document.getElementById("play").onclick = togglePlay;
   preds = {};
   drawn = false;
   if (!mesh) mesh = await (await fetch("/api/mesh")).json();
   drawSeries();
   scrub(0);
+  preloadImages();
   if (demoTimer) clearInterval(demoTimer);
   demoTimer = setInterval(refreshDemo, 2000);
   refreshDemo();
@@ -827,9 +974,11 @@ function drawSeries() {
   const meshTrace = {type: "mesh3d", name: "mold", x: mesh.x, y: mesh.y, z: mesh.z,
     i: mesh.i, j: mesh.j, k: mesh.k, opacity: 0.35, color: "#8aa4b8",
     flatshading: true, hoverinfo: "skip", lighting: {ambient: 0.75, diffuse: 0.5}};
+  const shown = demoRows();
+  const box = footBox(foot);
   Plotly.newPlot("view", [
     meshTrace,
-    scatter3("demo ep9", series.demo, "#5dade2", 2),
+    scatter3("demo ep9", shown, "#5dade2", 2),
     marker3("demo roll", "#e74c3c", 8),
     scatter3("foot path", foot, "#ff9f1a", 4),
     scatter3("predicted, later steps", [], "#f5cba7", 3),
@@ -859,7 +1008,7 @@ function drawSeries() {
     horizonMarker("#ffffff"),
   ], {...layout2, title: "sd (mm) and |F·n| (N)"});
   Plotly.newPlot("foot", [
-    {type: "scatter", mode: "lines", name: "demo ep9", x: series.demo.map(p => p[0]), y: series.demo.map(p => p[2]), line: {color: "#5dade2", width: 1}},
+    {type: "scatter", mode: "lines", name: "demo ep9", x: shown.map(p => p[0]), y: shown.map(p => p[2]), line: {color: "#5dade2", width: 1}},
     {type: "scatter", mode: "lines", name: "this foot", x: foot.map(p => p[0]), y: foot.map(p => p[2]), line: {color: "#ff9f1a", width: 2}},
     {type: "scatter", mode: "markers", name: "demo roll", x: [series.roll[0]], y: [series.roll[2]], marker: {size: 12, color: "#e74c3c", symbol: "x"}},
     {type: "scatter", mode: "markers", name: "now", x: [foot[0][0]], y: [foot[0][2]], marker: {size: 10, color: "#ffffff"}},
@@ -867,12 +1016,14 @@ function drawSeries() {
     arrow2("predicted virtual target", "#af7ac5"),
     arrow2("logged δn target", "#f4d03f"),
     arrow2("logged virtual target", "#58d68d"),
-  ], {...layout2, title: "Foot path, x vs z", xaxis: {...axis, title: "x"}, yaxis: {...axis, title: "z", scaleanchor: "x"}});
+  ], {...layout2, title: "Foot path, x vs z",
+    xaxis: {...axis, title: "x", range: box.x},
+    yaxis: {...axis, title: "z", range: box.y, scaleanchor: "x"}});
   drawn = true;
+  const startNote = series.start_idx == null ? "" : " ep9 segment starts at index " + series.start_idx + ".";
   document.getElementById("note").textContent =
-    "Scrub moves markers on traces built once. Predicted chunk is a seed-0 resample, filled in the background. " +
-    "The mesh is the fixture-frame mold fixb_labels queries. " +
-    (series.overlay ? "Demo-obs overlay is aligned from ep9 index 1220." : "No demo-obs overlay for this run.");
+    "The x/z plot is scaled to this rollout's foot. Play steps horizons at the logged rate. " +
+    "Cameras update while the slider moves." + startNote;
 }
 
 async function refreshDemo() {
@@ -910,7 +1061,7 @@ async function refreshDemo() {
   if (extra.ready && Object.keys(preds).length >= series.h.length && demoTimer) clearInterval(demoTimer);
 }
 
-function scrub(index) {
+function scrubPlots(index) {
   if (!series || !drawn) return;
   const horizon = series.h[index];
   const pred = preds[horizon] || {};
@@ -943,15 +1094,18 @@ function scrub(index) {
   mark("twist", series.cmd_twist[index]);
   mark("dn", series.dn_sched[index]);
   mark("force", series.sd[index]);
+  const demoAt = (series.demo_idx && series.demo_idx[index] != null) ? "  ep9 " + series.demo_idx[index] : "";
   document.getElementById("readout").textContent =
-    "h" + horizon + "  t " + series.t[index].toFixed(1) + " s";
-  const name = encodeURIComponent(series.name);
-  document.getElementById("wrist").src = `/img?run=${name}&cam=wrist&h=${horizon}`;
-  document.getElementById("center").src = `/img?run=${name}&cam=center&h=${horizon}`;
+    "h" + horizon + "  t " + series.t[index].toFixed(1) + " s" + demoAt;
+}
+function scrub(index) {
+  scrubPlots(index);
+  if (series) showCameras(series.h[index]);
 }
 loadRuns();
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+  pause();
   const slider = document.getElementById("h");
   slider.value = String(Math.max(0, Math.min(+slider.max, +slider.value + (ev.key === "ArrowRight" ? 1 : -1))));
   scrub(+slider.value);

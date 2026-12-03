@@ -101,6 +101,7 @@ def _prepare_env(args) -> None:
     os.environ.pop("UMIFT_ENABLE_DELTA_N_FLOOR", None)
     os.environ.pop("UMIFT_BENCH_LIFT_M", None)
     os.environ.pop("UMIFT_LEAD_IN_S", None)
+    os.environ.pop("UMIFT_DEMO_LOOKBACK", None)
     os.environ.pop("UMIFT_STIFFNESS_FLOOR", None)
     os.environ.pop("UMIFT_RUN_DIR", None)
     if args.mode == "label":

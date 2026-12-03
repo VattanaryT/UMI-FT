@@ -31,6 +31,9 @@ usage() {
   echo "  --start-episode N    policy only. Approach episode N. Replay ignores this and"
   echo "    refuses the flag, because replay uses the recorded pose."
   echo "  --start-index I      policy only. Row of ts_pose_fb_0. Default 0 (first frame)."
+  echo "  --demo-lookback      before the policy, play the episode TCP for the 8 s"
+  echo "                       lookback that ends at --start-index. Off holds that pose."
+  echo "                       UMIFT_LEAD_IN_S is a different motion and is skipped."
   echo "  --foot-hyst          keep the foot face until a new face wins for N steps and is d mm closer."
   echo "                       N is UMIFT_FOOT_HYST_N (default 1), d is UMIFT_FOOT_HYST_D_MM (default 5)."
   echo "                       Off unless this flag or UMIFT_FOOT_FACE_HYST=1 is set."
@@ -88,6 +91,7 @@ out_dir=""
 run_name=""
 start_episode=""
 start_index=""
+demo_lookback=0
 dry=0
 foot_hyst=0
 spring25=0
@@ -150,6 +154,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && -n "${2:-}" ]] || die "--start-index needs a frame index"
       start_index="$2"
       shift 2
+      ;;
+    --demo-lookback)
+      demo_lookback=1
+      shift
       ;;
     --dry-run)
       dry=1
@@ -243,6 +251,12 @@ fi
 if [[ "$hist_stiffness" -eq 1 && "$arm" != "r4vt" ]]; then
   die "--hist-stiffness is only for r4vt"
 fi
+if [[ "$demo_lookback" -eq 1 && "$arm" != "r4vt" ]]; then
+  die "--demo-lookback is only for r4vt"
+fi
+if [[ "$demo_lookback" -eq 1 && -z "$start_episode" ]]; then
+  die "--demo-lookback needs --start-episode"
+fi
 
 case "$arm" in
   r4vt)
@@ -295,6 +309,12 @@ if [[ -n "$start_index" ]]; then
   export UMIFT_POLICY_START_INDEX="$start_index"
 else
   unset UMIFT_POLICY_START_INDEX
+fi
+if [[ "$demo_lookback" -eq 1 ]]; then
+  export UMIFT_DEMO_LOOKBACK=1
+  unset UMIFT_LEAD_IN_S
+else
+  unset UMIFT_DEMO_LOOKBACK
 fi
 if [[ -n "$raw_episode" ]]; then
   export UMIFT_RAW_POSE_REPLAY="$raw_episode"

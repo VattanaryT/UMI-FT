@@ -2,7 +2,9 @@
 data/
 output/
 plots/
+# rollout dumps, in the main checkout and every worktree
 runs/
+offline_hw/out/
 submodules/umi_day*
 
 __pycache__

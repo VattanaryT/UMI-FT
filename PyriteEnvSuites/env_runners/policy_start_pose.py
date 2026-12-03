@@ -26,6 +26,7 @@ from PyriteUtility.spatial_math import spatial_utilities as su
 
 POLICY_START_ENV = "UMIFT_POLICY_START_EPISODE"
 POLICY_START_INDEX_ENV = "UMIFT_POLICY_START_INDEX"
+DEMO_LOOKBACK_ENV = "UMIFT_DEMO_LOOKBACK"
 POLICY_LOOKBACK_S = 8.0
 MAX_ROT_STEP_DEG = 5.0
 POS_TOL_M = 0.005
@@ -78,6 +79,66 @@ def read_policy_start_index(environ=None) -> int:
     if index < 0:
         raise ValueError(f"{POLICY_START_INDEX_ENV}={index} is negative.")
     return index
+
+
+def demo_lookback_enabled(environ=None) -> bool:
+    """Play the recorded path for ``POLICY_LOOKBACK_S`` before the policy.
+
+    ``UMIFT_LEAD_IN_S`` is a different motion: it leaves the start pose along
+    +t2. This one ends on ``--start-index``.
+    """
+    environ = os.environ if environ is None else environ
+    return str(environ.get(DEMO_LOOKBACK_ENV, "")).strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def demo_lookback_poses(
+    zarr_path,
+    episode: int,
+    end_index: int,
+    seconds: float = POLICY_LOOKBACK_S,
+    hz: float = 15.0,
+):
+    """Recorded TCP over ``seconds``, ending at ``end_index``.
+
+    Returns ``(poses, timestamps_s, hold_s)`` in the dataset frame. Timestamps
+    run from 0 to ``seconds``. A short episode holds its first pose for
+    ``hold_s``, then plays the rest at demo speed. The policy window is the
+    recent part, so that hold stays behind the samples training would see.
+    """
+    root = zarr.open(str(zarr_path), mode="r")
+    name = f"episode_{int(episode)}"
+    if name not in root["data"]:
+        raise ValueError(f"{name} is not in {zarr_path}")
+    episode_group = root["data"][name]
+    pose = np.asarray(episode_group["ts_pose_fb_0"], dtype=np.float64)
+    times = np.asarray(episode_group["robot_time_stamps_0"], dtype=np.float64).reshape(-1)
+    end_index = int(end_index)
+    if end_index < 0 or end_index >= len(pose):
+        raise ValueError(f"{name} has {len(pose)} poses, index {end_index}")
+    if len(times) != len(pose):
+        raise ValueError(f"{name} timestamps {len(times)} != poses {len(pose)}")
+    t_end = float(times[end_index])
+    have = t_end - float(times[0])
+    hold = max(0.0, float(seconds) - have)
+    t0 = max(float(times[0]), t_end - float(seconds))
+    grid = np.arange(t0, t_end, 1.0 / float(hz))
+    if len(grid) == 0 or grid[-1] < t_end - 1e-9:
+        grid = np.append(grid, t_end)
+    chosen = np.clip(np.searchsorted(times, grid), 0, end_index)
+    chosen = np.unique(chosen)
+    if int(chosen[-1]) != end_index:
+        chosen = np.append(chosen, end_index)
+    played = pose[chosen].copy()
+    stamps = hold + (np.asarray(times[chosen], dtype=np.float64) - t0)
+    if hold > 1e-6:
+        played = np.concatenate([played[:1], played], axis=0)
+        stamps = np.concatenate([[0.0], stamps])
+    return played, stamps, float(hold)
 
 
 def frame_pose7(zarr_path, episode: int, index: int = 0) -> np.ndarray:

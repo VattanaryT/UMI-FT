@@ -60,3 +60,33 @@ elif [[ -n "$root" && -f "${root}/${ckpt#/}" ]]; then
 fi
 [[ -n "$found" ]] || fail "ckpt not found: ${ckpt} (checkpoint folder ${root:-unset})"
 echo "preflight OK: ckpt ${found}"
+
+look="${UMIFT_DEMO_LOOKBACK:-}"
+case "$look" in
+  1|true|yes|on|True|TRUE|YES|ON)
+    ep="${UMIFT_POLICY_START_EPISODE:-}"
+    [[ -n "$ep" ]] || fail "demo lookback needs UMIFT_POLICY_START_EPISODE"
+    [[ -z "${UMIFT_LEAD_IN_S:-}" ]] || fail "demo lookback is set with UMIFT_LEAD_IN_S; that walk leaves the start index"
+    zarr="${UMIFT_R4VT_ZARR:-}"
+    [[ -d "$zarr" ]] || fail "demo lookback needs UMIFT_R4VT_ZARR (${zarr:-unset})"
+    idx="${UMIFT_POLICY_START_INDEX:-0}"
+    root="$(cd "$(dirname "$0")/.." && pwd)"
+    PYTHONPATH="${root}:${PYTHONPATH:-}" \
+      /home/boeing/miniforge3/envs/pyrite/bin/python - "$zarr" "$ep" "$idx" << 'PY' || fail "demo lookback window"
+import sys
+from PyriteEnvSuites.env_runners.policy_start_pose import (
+    POLICY_LOOKBACK_S,
+    demo_lookback_poses,
+)
+poses, stamps, hold = demo_lookback_poses(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), POLICY_LOOKBACK_S)
+print(
+    f"preflight OK: demo lookback {len(poses)} poses, "
+    f"{POLICY_LOOKBACK_S:.0f}s ending at index {sys.argv[3]}, "
+    f"hold {hold:.2f}s at the first pose"
+)
+PY
+    ;;
+  *)
+    echo "preflight OK: demo lookback off"
+    ;;
+esac

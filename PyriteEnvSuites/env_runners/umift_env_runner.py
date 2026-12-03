@@ -51,6 +51,8 @@ from PyriteEnvSuites.env_runners.policy_start_pose import (
     pose7_to_ur_rotvec,
     pose_rotation_deg,
     query_wrist_ik,
+    demo_lookback_enabled,
+    demo_lookback_poses,
     frame_pose7,
     read_policy_start_episode,
     read_policy_start_index,
@@ -586,7 +588,7 @@ def confirm_policy_start_reached(
         print_red(
             "[policy-start] WARNING TCP is outside "
             f"5 mm / 3 deg ({gap * 1e3:.1f} mm, {ang_deg:.1f} deg) "
-            "after the re-command. Continuing to the 8 s hold."
+            "after the re-command. Continuing to the 8 s lookback."
         )
 
 
@@ -2386,6 +2388,8 @@ def main():
             r4_jump_guard.reset()
         approach_logged = False
         policy_hold = False
+        demo_path_base = None
+        demo_stamps = None
         if r4vt:
             policy_episode = (
                 None if gt_replay is not None else read_policy_start_episode()
@@ -2419,17 +2423,36 @@ def main():
                         )
                     start_index = read_policy_start_index()
                     pose_fix = frame_pose7(zpath, policy_episode, start_index)
-                    if dataset_poses_are_fixture(zpath):
-                        start_base = pose7_change_frame(
-                            pose_fix, np.linalg.inv(mold_T_fixture_from_base)
+                    demo_stamps = None
+                    if demo_lookback_enabled():
+                        path_fix, demo_stamps, demo_hold_s = demo_lookback_poses(
+                            zpath, policy_episode, start_index, POLICY_LOOKBACK_S
                         )
+                        pose_fix = path_fix[0]
+                    if dataset_poses_are_fixture(zpath):
+                        to_base = np.linalg.inv(mold_T_fixture_from_base)
+                        start_base = pose7_change_frame(pose_fix, to_base)
+                        if demo_lookback_enabled():
+                            demo_path_base = np.stack(
+                                [
+                                    pose7_change_frame(pose, to_base)
+                                    for pose in path_fix
+                                ]
+                            )
                     else:
                         start_base = np.asarray(pose_fix, dtype=np.float64).reshape(7)
+                        if demo_lookback_enabled():
+                            demo_path_base = np.asarray(path_fix, dtype=np.float64)
                     pose_note = (
                         f"episode {policy_episode} first frame"
                         if start_index == 0
                         else f"episode {policy_episode} index {start_index}"
                     )
+                    if demo_path_base is not None:
+                        pose_note += (
+                            f", demo lookback {POLICY_LOOKBACK_S:.0f}s "
+                            f"({len(demo_path_base)} poses, hold {demo_hold_s:.1f}s)"
+                        )
                 else:
                     start_base = np.asarray(
                         env.get_observation_from_buffer()["ts_pose_fb_0"][-1],
@@ -2662,7 +2685,18 @@ def main():
         episode_initial_time_s = env.current_hardware_time_s
         last_scan_time_s = -float("inf")
         killer = GracefulKiller()
-        if policy_hold:
+        if policy_hold and demo_path_base is not None:
+            print(
+                f"[policy-start] Playing {POLICY_LOOKBACK_S:.0f} s of episode "
+                f"{policy_episode} ending at index {read_policy_start_index()}. "
+                "The lookback is that motion, not a hold."
+            )
+            env.schedule_controls(
+                pose7_cmd=demo_path_base.T,
+                timestamps=(demo_stamps + env.current_hardware_time_s) * 1000,
+            )
+            time.sleep(float(demo_stamps[-1]) + 0.3)
+        elif policy_hold:
             print(
                 f"[policy-start] Holding still for {POLICY_LOOKBACK_S:.0f} s "
                 "so the lookback is this pose."
@@ -2672,6 +2706,12 @@ def main():
             from mold_aware_runtime import LEAD_IN_SPEED_MPS, lead_in_poses, lead_in_seconds
 
             lead_s = lead_in_seconds()
+            if lead_s > 0.0 and demo_path_base is not None:
+                print(
+                    "[lead-in] skipped. The demo lookback already ended on "
+                    "the start index. UMIFT_LEAD_IN_S walks away along +t2."
+                )
+                lead_s = 0.0
             if lead_s > 0.0:
                 current = np.asarray(
                     env.get_observation_from_buffer()["ts_pose_fb_0"][-1],
