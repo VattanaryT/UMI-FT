@@ -1,0 +1,5 @@
+{
+  "xyz_m": [-0.201, 0.801, 0.449],
+  "quat_wxyz": [0.019377, 0.004034, 0.752519, 0.658273],
+  "note": "Right-base pose7. xyz is the training-mold start. quat_wxyz is the TCP orientation at the start of v4_field_smooth rollout 1796243964, the run that tracked the wall."
+}

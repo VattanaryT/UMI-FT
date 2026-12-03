@@ -2497,18 +2497,44 @@ def hist_stiffness_enabled(environ=None) -> bool:
     )
 
 
+def press_stiffness_limit(environ=None):
+    """UMIFT_STIFFNESS_MAX, or None when unset. Caps the press-axis scalar."""
+    source = os.environ if environ is None else environ
+    raw = str(source.get("UMIFT_STIFFNESS_MAX", "")).strip()
+    return None if raw == "" else float(raw)
+
+
+def clip_press_stiffness(stiffness, limit=None):
+    """Cap each step's press stiffness. Unset limit leaves the array unchanged."""
+    k = np.asarray(stiffness, dtype=np.float64)
+    if limit is None:
+        limit = press_stiffness_limit()
+    if limit is None:
+        return k
+    return np.minimum(k, float(limit))
+
+
+def tangential_stiffness_n_per_m(environ=None) -> float:
+    """UMIFT_TANGENTIAL_STIFFNESS, or 3000 N/m when unset."""
+    source = os.environ if environ is None else environ
+    raw = str(source.get("UMIFT_TANGENTIAL_STIFFNESS", "")).strip()
+    return HIST_OFF_AXIS_N_PER_M if raw == "" else float(raw)
+
+
 def rebuild_hist_stiffness(
     nominal_pose7: np.ndarray,
     virtual_pose7: np.ndarray,
     compliance_stiffness,
     scheduled_pose7: Optional[np.ndarray] = None,
+    tangential_n_per_m: Optional[float] = None,
+    press_stiffness_max: Optional[float] = None,
 ) -> np.ndarray:
     """Packed (6, 6*N) stiffness from the blended nominal and virtual targets.
 
     The soft axis is nominal to virtual, expressed in the commanded target's
-    tool frame. Tangential stiffness is 3000 N/m. Rotation is 100, 20, 20
-    Nm/rad on the tool axes. Averaging the 6x6 matrices is what tilted that
-    axis on the stringer_v4 hist runner.
+    tool frame. Tangential stiffness is 3000 N/m unless
+    UMIFT_TANGENTIAL_STIFFNESS is set. UMIFT_STIFFNESS_MAX caps the press
+    scalar. Rotation is 100, 20, 20 Nm/rad on the tool axes.
     """
     from PyriteUtility.spatial_math import spatial_utilities as su
 
@@ -2523,6 +2549,13 @@ def rebuild_hist_stiffness(
             f"length mismatch: nominal {nominal.shape[0]}, virtual {virtual.shape[0]}, "
             f"stiffness {k_c.shape[0]}, scheduled {scheduled.shape[0]}"
         )
+    if press_stiffness_max is None:
+        press_stiffness_max = press_stiffness_limit()
+    if press_stiffness_max is not None:
+        k_c = np.minimum(k_c, float(press_stiffness_max))
+    if tangential_n_per_m is None:
+        tangential_n_per_m = tangential_stiffness_n_per_m()
+    k_tan = float(tangential_n_per_m)
     rots = su.pose7_to_SE3(scheduled)[:, :3, :3]
     n = nominal.shape[0]
     packed = np.zeros((6, 6 * n), dtype=np.float64)
@@ -2533,8 +2566,6 @@ def rebuild_hist_stiffness(
         delta = rots[i].T @ (virtual[i, :3] - nominal[i, :3])
         length = float(np.linalg.norm(delta))
         axis = delta / length if length >= 1e-3 else np.array([1.0, 0.0, 0.0])
-        block[:3, :3] = HIST_OFF_AXIS_N_PER_M * np.eye(3) + (
-            float(k_c[i]) - HIST_OFF_AXIS_N_PER_M
-        ) * np.outer(axis, axis)
+        block[:3, :3] = k_tan * np.eye(3) + (float(k_c[i]) - k_tan) * np.outer(axis, axis)
         packed[:, 6 * i : 6 * i + 6] = block
     return packed

@@ -24,6 +24,19 @@ def test_flag_is_off_by_default():
     assert hist_stiffness_enabled({"UMIFT_HIST_STIFFNESS": "1"}) is True
 
 
+def test_press_and_tangential_caps_change_the_gains():
+    nominal = _pose((0.0, 0.0, 0.0))
+    virtual = _pose((0.0, 0.0, 0.05))
+    packed = rebuild_hist_stiffness(
+        nominal,
+        virtual,
+        [2250.0],
+        tangential_n_per_m=1000.0,
+        press_stiffness_max=600.0,
+    )
+    assert np.allclose(_trans_eigs(packed, 0), [600.0, 1000.0, 1000.0])
+
+
 def test_rebuild_keeps_a_pure_axis_and_the_new_gains():
     nominal = _pose((0.0, 0.0, 0.0))
     virtual = _pose((0.0, 0.0, 0.01))
