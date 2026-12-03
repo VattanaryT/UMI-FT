@@ -2,7 +2,7 @@
 date: 2026-11-25
 stream: data
 branch: heldout_mold2
-commit: uncommitted
+commit: 12d1644
 status: done
 artifacts:
   - /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124/field_pca_r020/openloop_scores.json
