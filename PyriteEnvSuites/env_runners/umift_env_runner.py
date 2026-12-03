@@ -1779,6 +1779,12 @@ def main():
         "record_rollout_cameras": True,
         "orbbec_v4l_device": DEFAULT_ORBBEC_V4L,
     }
+    # Unset keeps the v4 paper default (FFS on). UMIFT_FFSA_DEPTH=0 is the nodepth entry.
+    _ffsa = os.environ.get("UMIFT_FFSA_DEPTH", "").strip().lower()
+    if _ffsa in ("0", "false", "no", "off"):
+        control_para["ffsA_depth"] = False
+    elif _ffsa in ("1", "true", "yes", "on"):
+        control_para["ffsA_depth"] = True
     _mold_field = os.environ.get("UMIFT_MOLD_FIELD", "").strip()
     if _mold_field:
         control_para["mold_aware_field_npz"] = _mold_field

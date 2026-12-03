@@ -405,6 +405,15 @@ def test_policy_sample_from_recorded_obs_has_logged_shape():
             assert action.shape == np.asarray(logged["raw_action21"]).shape
 
 
+def test_ffsa_depth_stays_on_unless_the_env_turns_it_off():
+    text = (
+        Path(os.environ["UMIFT_ROOT"]) / "PyriteEnvSuites/env_runners/umift_env_runner.py"
+    ).read_text()
+    assert '"ffsA_depth": True' in text
+    assert 'os.environ.get("UMIFT_FFSA_DEPTH"' in text
+    assert 'control_para["ffsA_depth"] = False' in text
+
+
 def _se3(R, p):
     T = np.eye(4)
     T[:3, :3] = R
