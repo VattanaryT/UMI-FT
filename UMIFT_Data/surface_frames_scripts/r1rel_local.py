@@ -417,6 +417,11 @@ def follow_jump_guard_on() -> bool:
     return os.environ.get("UMIFT_FOLLOW_JUMP_GUARD", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def follow_seed_tcp_on() -> bool:
+    """Not-ready lookups use the TCP-seeded follow. Off refuses to send."""
+    return os.environ.get("UMIFT_FOLLOW_SEED_TCP", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def follow_max_step_deg() -> float:
     return float(os.environ.get("UMIFT_FOLLOW_MAX_STEP_DEG", "10"))
 
@@ -478,12 +483,29 @@ def _lookup_follow(p_fix, R_tcp):
     5845's live ring buffer is ready on the first query (about 8 s of pose
     history, ready count in the thousands). There is no TCP or raw-field fallback.
     """
-    del p_fix, R_tcp
     if _packer["R_follow"] is None or int(_packer["ready"]) <= 0:
-        raise RuntimeError(
-            "r1rel_local follow frame is not ready "
-            f"(ready={int(_packer['ready'])}); refusing to send"
-        )
+        if not follow_seed_tcp_on():
+            raise RuntimeError(
+                "r1rel_local follow frame is not ready "
+                f"(ready={int(_packer['ready'])}); refusing to send"
+            )
+        frames = _packer["R_follow"]
+        if frames is None or len(frames) == 0:
+            return np.asarray(R_tcp, dtype=np.float64).reshape(3, 3)
+        times = _packer["t"]
+        n = len(frames)
+        query_t = _packer["query_t"]
+        if query_t is None:
+            index = n - 1
+        else:
+            index = int(np.searchsorted(times[:n], float(query_t)))
+            index = min(max(index, 0), n - 1)
+            if index > 0 and abs(float(times[index]) - float(query_t)) > abs(
+                float(times[index - 1]) - float(query_t)
+            ):
+                index -= 1
+        return _guard_follow_to(index)
+    del p_fix, R_tcp
     times = _packer["t"]
     ready = int(_packer["ready"])
     query_t = _packer["query_t"]

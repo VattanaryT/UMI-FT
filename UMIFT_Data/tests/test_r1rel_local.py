@@ -19,6 +19,8 @@ from PyriteConfig.tasks.umift.umift_type_conversions import (
     action21_to_action_sample,
 )
 from r1rel_local import (
+    _lookup_follow,
+    _packer,
     action21_postprocess_local,
     commit_follow,
     follow_frames,
@@ -190,3 +192,48 @@ def test_follow_flips_tangent_and_limits_rate():
     assert float(geodesic_deg(out[-1][None], field[-1][None])[0]) < float(
         geodesic_deg(out[0][None], field[-1][None])[0]
     )
+
+
+def _ready_packer():
+    os.environ.pop("UMIFT_FOLLOW_JUMP_GUARD", None)
+    reset_online_carry()
+    eye = np.eye(3)
+    spun = Rotation.from_euler("z", 15.0, degrees=True).as_matrix()
+    _packer["R_follow"] = np.stack([eye, spun])
+    _packer["t"] = np.array([0.0, 1.0])
+    _packer["ready"] = 2
+    _packer["query_t"] = 1.0
+    _packer["feet"] = np.zeros((2, 3))
+    return spun
+
+
+def test_follow_seed_tcp_off_matches_the_ready_lookup_and_refuses_early():
+    os.environ.pop("UMIFT_FOLLOW_SEED_TCP", None)
+    from r1rel_local import follow_seed_tcp_on
+
+    assert follow_seed_tcp_on() is False
+    spun = _ready_packer()
+    got = _lookup_follow(np.zeros(3), np.eye(3))
+    assert np.allclose(got, spun)
+    reset_online_carry()
+    try:
+        _lookup_follow(np.zeros(3), np.eye(3))
+        raised = False
+    except RuntimeError as err:
+        raised = "not ready" in str(err)
+    assert raised
+
+
+def test_follow_seed_tcp_on_uses_the_unready_follow_and_leaves_a_ready_lookup():
+    os.environ["UMIFT_FOLLOW_SEED_TCP"] = "1"
+    os.environ.pop("UMIFT_FOLLOW_JUMP_GUARD", None)
+    try:
+        spun = _ready_packer()
+        ready = _lookup_follow(np.zeros(3), np.eye(3))
+        assert np.allclose(ready, spun)
+        _packer["ready"] = 0
+        early = _lookup_follow(np.zeros(3), np.rot90(np.eye(3)))
+        assert np.allclose(early, spun)
+    finally:
+        os.environ.pop("UMIFT_FOLLOW_SEED_TCP", None)
+        reset_online_carry()
