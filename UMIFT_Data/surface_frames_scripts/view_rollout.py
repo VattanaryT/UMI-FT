@@ -34,6 +34,7 @@ LIFTOS_CKPT = (
 ROLL_INDEX = 6016
 DEMO_START = 1220
 PORTS = (8810, 8811, 8812)
+SHOW_ALL = False
 
 os.environ.setdefault("UMIFT_WORKCELL_EXTRINSICS", EXTRINSICS)
 
@@ -89,6 +90,12 @@ PINNED = (
 
 
 def _rollout_dirs() -> list[Path]:
+    if SHOW_ALL:
+        found = []
+        for path in sorted(ROOT.iterdir()):
+            if path.is_dir() and ((path / "horizon_0").exists() or any(path.glob("*/horizon_0"))):
+                found.append(path)
+        return found
     found = {}
     for path in sorted(ROOT.glob("2026-11-24_*")):
         if not path.is_dir():
@@ -731,6 +738,9 @@ PAGE = """<!doctype html>
     <figure id="dn"></figure>
     <figure id="force"></figure>
   </div>
+  <figure id="pipe" class="full"></figure>
+  <p class="note" id="pipeNote"></p>
+  <figure id="pipe3" class="full"></figure>
   <div class="cams full">
     <img id="wrist" alt="wrist">
     <img id="center" alt="center">
@@ -948,6 +958,62 @@ function scrub(index) {
   const name = encodeURIComponent(series.name);
   document.getElementById("wrist").src = `/img?run=${name}&cam=wrist&h=${horizon}`;
   document.getElementById("center").src = `/img?run=${name}&cam=center&h=${horizon}`;
+  loadPipe(horizon);
+}
+
+function xyzCols(rows) {
+  const pts = rows || [];
+  if (!pts.length) return {x: [null], y: [null], z: [null]};
+  return {x: pts.map(p => p[0]), y: pts.map(p => p[1]), z: pts.map(p => p[2])};
+}
+async function loadPipe(horizon) {
+  const name = encodeURIComponent(series.name);
+  let stage;
+  try {
+    stage = await (await fetch(`/api/stages?run=${name}&h=${horizon}`)).json();
+  } catch (err) {
+    return;
+  }
+  if (!stage || stage.error || !stage.b_n) {
+    document.getElementById("pipeNote").textContent = stage && stage.error ? stage.error : "no pipeline stages";
+    return;
+  }
+  const steps = stage.b_n.map((_, i) => i);
+  const exec = stage.f_n.map((_, i) => i);
+  Plotly.react("pipe", [
+    {type: "scatter", mode: "lines", name: "a normalized n", x: steps, y: stage.a_n, yaxis: "y2", line: {color: "#aab", width: 1}},
+    line("b/c follow n", steps, stage.b_n, "#f4d03f"),
+    line("b t1", steps, stage.b_t1, "#f5b7b1"),
+    line("d follow · n", steps, stage.d_follow_n, "#ff9f1a"),
+    line("d TCP · n", steps, stage.d_tcp_n, "#5dade2"),
+    line("e raw sd", exec, stage.raw_sd || [], "#bb8fce"),
+    line("e clamped sd", exec, stage.clamp_sd || [], "#8e44ad"),
+    line("f sent · n", exec, stage.f_n, "#2ecc71"),
+    line("f sent t1", exec, stage.f_t1, "#1abc9c"),
+  ], {
+    ...layout2,
+    title: "pipeline normal (mm). a is on the right axis.",
+    yaxis2: {overlaying: "y", side: "right", title: "normalized", color: "#aab", gridcolor: "#2c313a"},
+    legend: {orientation: "h"}
+  });
+  const meshTrace = mesh ? {type: "mesh3d", name: "mold", x: mesh.x, y: mesh.y, z: mesh.z,
+    i: mesh.i, j: mesh.j, k: mesh.k, opacity: 0.25, color: "#8aa4b8", hoverinfo: "skip"} : {type: "scatter3d", x: [null], y: [null], z: [null]};
+  Plotly.react("pipe3", [
+    meshTrace,
+    scatter3("d follow", stage.d_follow_xyz, "#ff9f1a", 4),
+    scatter3("d TCP frame", stage.d_tcp_xyz, "#5dade2", 4),
+    scatter3("f sent", stage.f_xyz, "#2ecc71", 6),
+    scatter3("g measured TCP", stage.g_path || [], "#e8eaed", 3),
+  ], {...layout3, title: "fixture frame"});
+  const tcp = stage.g_tcp_dn_mm == null ? "—" : Number(stage.g_tcp_dn_mm).toFixed(1);
+  const wrench = stage.g_wrench_n == null ? "—" : Number(stage.g_wrench_n).toFixed(1);
+  document.getElementById("pipeNote").textContent =
+    "Decode closest to the sent target: " + stage.match +
+    ". follow err " + Number(stage.err_follow_mm).toFixed(2) +
+    " mm, TCP err " + Number(stage.err_tcp_mm).toFixed(2) +
+    " mm. Decode normal vs clamp normal " + Number(stage.decode_vs_clamp_deg).toFixed(1) +
+    " deg. g TCP motion " + tcp + " mm, wrench·n " + wrench + " N. " +
+    "Positive is outward. b/c is the follow-frame action the policy trained on.";
 }
 loadRuns();
 document.addEventListener("keydown", (ev) => {
@@ -989,6 +1055,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(mold_mesh())
                 return
             name = query.get("run", [""])[0]
+            if parsed.path == "/api/stages":
+                from convert_control_log_for_view_rollout import EXTRINSICS as STAGE_EXTRINSICS
+                from convert_control_log_for_view_rollout import stage_json
+
+                os.environ["UMIFT_WORKCELL_EXTRINSICS"] = STAGE_EXTRINSICS
+                from PyriteConfig.tasks.umift.workcell_frames import load_workcell_extrinsics
+
+                run = _get_run(name)
+                transform = load_workcell_extrinsics().T_fixture_from_right_base
+                self._json(stage_json(_log_root(run["path"]), int(query.get("h", ["0"])[0]), np.asarray(transform)))
+                return
             if parsed.path == "/api/series":
                 run = _get_run(name)
                 payload = {
@@ -1043,9 +1120,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    global ROOT, SHOW_ALL
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--root", type=Path, default=None)
+    args = parser.parse_args()
+    if args.root is not None:
+        ROOT = args.root
+        SHOW_ALL = True
     server = None
     port = None
-    for candidate in PORTS:
+    candidates = (args.port,) if args.port else PORTS
+    for candidate in candidates:
         try:
             server = ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
             port = candidate
@@ -1053,7 +1141,7 @@ def main() -> None:
         except OSError as exc:
             print(f"[view_rollout] {candidate} unavailable ({exc})", flush=True)
     if server is None or port is None:
-        raise SystemExit("8810, 8811, and 8812 are all in use")
+        raise SystemExit("no free port for the rollout viewer")
     print(f"[view_rollout] http://127.0.0.1:{port}", flush=True)
     server.serve_forever()
 

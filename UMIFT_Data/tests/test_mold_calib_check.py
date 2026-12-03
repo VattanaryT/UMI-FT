@@ -14,10 +14,14 @@ from mold_aware_runtime import DEFAULT_FIELD
 from mold_calib_check import (
     closest_on_patch,
     expected_xyz,
+    filter_tcp_rows,
+    fit_fixture_correction,
     fit_rigid_offset,
     kabsch_rigid,
     load_points,
+    refuse_protected_extrinsics,
     measure_contact,
+    nudge_fixture_transform,
     normal_error_deg,
     point_passed,
     pose7_base_to_fixture,
@@ -183,6 +187,84 @@ class _FakeRuntime:
             "normal": normal.reshape(1, 3),
             "x_s": foot.reshape(1, 3),
         }
+
+
+def test_fixture_translation_closes_a_constant_gap():
+    feet = np.array(
+        [[0.0, 0.0, 0.0], [0.3, 0.0, 0.0], [-0.2, 0.0, 0.15], [0.1, 0.0, -0.2]]
+    )
+    gap = np.array([0.004, 0.018, -0.003])
+
+    def query(point):
+        distance = np.linalg.norm(feet - np.asarray(point).reshape(3), axis=1)
+        return feet[int(np.argmin(distance))].copy()
+
+    fit = fit_fixture_correction(feet + gap, np.eye(4), query)
+    assert fit["rotation_applied"] is False
+    assert np.allclose(fit["translation_m"], -gap, atol=1e-6)
+    assert fit["rms_after_m"] < 1e-6
+    assert abs(fit["rms_before_m"] - np.linalg.norm(gap)) < 1e-6
+
+
+def test_yaw180_then_translation_undoes_a_half_turn():
+    feet = np.array(
+        [[0.0, 0.0, 0.0], [0.3, 0.0, 0.0], [-0.2, 0.0, 0.15], [0.1, 0.0, -0.2]]
+    )
+    center = feet.mean(axis=0)
+    yaw = np.diag([-1.0, 1.0, -1.0])
+    gap = np.array([0.01, -0.02, 0.004])
+    base = (yaw @ (feet - center).T).T + center + gap
+
+    def query(point):
+        distance = np.linalg.norm(feet - np.asarray(point).reshape(3), axis=1)
+        return feet[int(np.argmin(distance))].copy()
+
+    plain = fit_fixture_correction(base, np.eye(4), query)
+    spun = fit_fixture_correction(base, np.eye(4), query, yaw180=True)
+    assert plain["yaw180_applied"] is False
+    assert plain["rms_after_m"] > 0.05
+    assert spun["yaw180_applied"] is True
+    assert spun["rms_after_m"] < 1e-6
+
+
+def test_nudge_is_identity_at_zero_and_matches_a_half_turn():
+    from mold_calib_check import _yaw180_about
+
+    center = np.array([0.1, -0.2, 0.3])
+    base = np.eye(4)
+    base[:3, 3] = [0.4, 0.5, -0.6]
+    assert np.allclose(nudge_fixture_transform(base, np.zeros(3), 0.0, center), base)
+    shift = np.array([0.01, -0.02, 0.003])
+    nudged = nudge_fixture_transform(base, shift, 180.0, center)
+    spun = _yaw180_about(base, center)
+    spun[:3, 3] = spun[:3, 3] + shift
+    assert np.allclose(nudged, spun)
+
+
+def test_filter_keeps_the_first_crown_center():
+    rows = [
+        {"label": "crown_center", "unix_s": "1.0"},
+        {"label": "crown_center", "unix_s": "2.0"},
+        {"label": "april_tag_crown_right", "unix_s": "3.0"},
+        {"label": "crown_left", "unix_s": "4.0"},
+        {"label": "small_crown_center", "unix_s": "5.0"},
+        {"label": "concave_center", "unix_s": "6.0"},
+    ]
+    kept, dropped = filter_tcp_rows(
+        rows,
+        drop_labels=("april_tag_crown_right", "small_crown_center"),
+        drop_unix=(2.0,),
+    )
+    assert [row["label"] for row in kept] == ["crown_center", "crown_left", "concave_center"]
+    assert len(dropped) == 3
+
+
+def test_fit_refuses_the_orange_yaml_name():
+    try:
+        refuse_protected_extrinsics(Path("/tmp/layup_workcell_extrinsics_20261116_orange.yaml"))
+    except RuntimeError:
+        return
+    raise AssertionError("orange yaml was accepted")
 
 
 def test_measure_contact_uses_fill_obs_raw_on_the_fixture_pose():

@@ -64,13 +64,11 @@ def rebase_eef_pos(pos_tcp_rel, R_now, R_carry):
 
 
 def to_global(action, current_SE3, id_list, R_carry, fix_orientation=False):
-    """Map a local action back to fixture SE3s. Equal frames return the stock postprocess."""
+    """Map a local action back to fixture SE3s. Positions always use ``R_carry``."""
     if len(id_list) != 1:
         raise RuntimeError("r1rel-local is one arm")
     arm = int(id_list[0])
     SE3 = current_SE3[arm]
-    if same_rotation(R_carry, np.asarray(SE3[:3, :3])):
-        return action21_postprocess(action, current_SE3, id_list, fix_orientation)
     absolute, virtual, stiffness, eoat = action21_postprocess(
         action, current_SE3, id_list, fix_orientation=False
     )

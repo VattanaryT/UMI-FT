@@ -123,11 +123,17 @@ def follow_frames(
 
 _online = {"R_carry": None, "t": None}
 _field = None
+_last_decode_R = None
+# 5845's logged decode-vs-clamp angle has median 15.5°. 60° covers that,
+# a 10° p95 lag, and the 49° jump, and still rejects a TCP-frame decode (~135°).
+DECODE_CLAMP_MAX_DEG = 60.0
 
 
 def reset_online_carry() -> None:
+    global _last_decode_R
     _online["R_carry"] = None
     _online["t"] = None
+    _last_decode_R = None
     _packer["p"] = None
     _packer["R_tcp"] = None
     _packer["t"] = None
@@ -467,29 +473,28 @@ def _guard_follow_to(index):
 
 
 def _lookup_follow(p_fix, R_tcp):
-    """Packer follow at the query time, else the latest ready frame, else a 10 mm jump hold."""
-    if _packer["R_follow"] is not None and int(_packer["ready"]) > 0:
-        times = _packer["t"]
-        ready = int(_packer["ready"])
-        query_t = _packer["query_t"]
-        if query_t is None:
-            index = ready - 1
-        else:
-            index = int(np.searchsorted(times[:ready], float(query_t)))
-            index = min(max(index, 0), ready - 1)
-            if index > 0 and abs(float(times[index]) - float(query_t)) > abs(float(times[index - 1]) - float(query_t)):
-                index -= 1
-        return _guard_follow_to(index)
-    held = _hold_near_foot(p_fix, R_tcp)
-    if not follow_jump_guard_on():
-        return held
-    foot = None if _packer["foot"] is None else _packer["foot"]["x"]
-    kept, rejected, deg = _commit_lookup(held, foot)
-    _packer["follow_jump_rejected"] = rejected
-    _packer["follow_jump_deg"] = deg
-    if rejected:
-        print(f"[follow-jump] rejected angle {deg:.1f} deg max {follow_max_step_deg():.1f}")
-    return kept
+    """Packer follow at the query time. A packer that is not ready does not decode.
+
+    5845's live ring buffer is ready on the first query (about 8 s of pose
+    history, ready count in the thousands). There is no TCP or raw-field fallback.
+    """
+    del p_fix, R_tcp
+    if _packer["R_follow"] is None or int(_packer["ready"]) <= 0:
+        raise RuntimeError(
+            "r1rel_local follow frame is not ready "
+            f"(ready={int(_packer['ready'])}); refusing to send"
+        )
+    times = _packer["t"]
+    ready = int(_packer["ready"])
+    query_t = _packer["query_t"]
+    if query_t is None:
+        index = ready - 1
+    else:
+        index = int(np.searchsorted(times[:ready], float(query_t)))
+        index = min(max(index, 0), ready - 1)
+        if index > 0 and abs(float(times[index]) - float(query_t)) > abs(float(times[index - 1]) - float(query_t)):
+            index -= 1
+    return _guard_follow_to(index)
 
 
 def _hold_near_foot(p_fix, R_tcp):
@@ -556,17 +561,69 @@ def _follow_in_base(SE3_base: np.ndarray) -> np.ndarray:
     return R_base[0]
 
 
+def last_decode_rotation():
+    """Follow rotation used by the last local decode, in the right-base frame."""
+    if _last_decode_R is None:
+        return None
+    return np.array(_last_decode_R, copy=True)
+
+
+def assert_decode_matches_clamp(
+    R_base,
+    nominal_xyz_base,
+    T_fixture_from_base,
+    n_clamp_fixture=None,
+    limit_deg=DECODE_CLAMP_MAX_DEG,
+) -> float:
+    """Raise when the decode normal and the clamp normal differ by more than the limit.
+
+    ``n_clamp_fixture`` is the outward normal the clamp queries at the nominal.
+    When it is omitted, the packer field supplies that normal.
+    """
+    T = np.asarray(T_fixture_from_base, dtype=np.float64).reshape(4, 4)
+    n_dec = T[:3, :3] @ np.asarray(R_base, dtype=np.float64).reshape(3, 3)[:, 2]
+    nlen = float(np.linalg.norm(n_dec))
+    if nlen < 1e-9:
+        raise RuntimeError("r1rel_local decode normal is zero; not sending")
+    n_dec = n_dec / nlen
+    if n_clamp_fixture is None:
+        p = np.asarray(nominal_xyz_base, dtype=np.float64).reshape(3)
+        p_fix = T[:3, :3] @ p + T[:3, 3]
+        n_clamp = np.asarray(_field_query(p_fix), dtype=np.float64).reshape(3, 3)[:, 2]
+        if getattr(_mold_field(), "orientation_z_inward", False):
+            n_clamp = -n_clamp
+    else:
+        n_clamp = np.asarray(n_clamp_fixture, dtype=np.float64).reshape(3)
+    clen = float(np.linalg.norm(n_clamp))
+    if clen < 1e-9:
+        raise RuntimeError("clamp normal is zero; not sending")
+    n_clamp = n_clamp / clen
+    dot = float(np.clip(np.dot(n_dec, n_clamp), -1.0, 1.0))
+    ang = float(np.degrees(np.arccos(dot)))
+    if ang > float(limit_deg):
+        raise RuntimeError(
+            f"decode normal is {ang:.1f} deg from the clamp normal "
+            f"(limit {float(limit_deg):.0f}); not sending"
+        )
+    return ang
+
+
 def action21_postprocess_local(action, current_SE3, id_list, fix_orientation=False):
-    """Drop-in postprocess. Flag off, or a carry frame equal to the TCP, is the stock function.
+    """Drop-in postprocess. Flag off is the stock function. Flag on uses the follow frame.
 
     The field query and the follow run in the fixture frame. ``to_global`` still
     sees the right-base TCP, so the follow rotation is mapped back first.
+    A follow frame that is not ready raises and does not decode.
     """
+    global _last_decode_R
     if os.environ.get("UMIFT_R1REL_LOCAL") != "1":
+        _last_decode_R = None
         return _STOCK_POSTPROCESS(action, current_SE3, id_list, fix_orientation)
     arm = int(id_list[0])
     SE3 = np.asarray(current_SE3[arm], dtype=np.float64).reshape(4, 4)
-    return to_global(action, current_SE3, id_list, _follow_in_base(SE3), fix_orientation)
+    R = _follow_in_base(SE3)
+    _last_decode_R = np.array(R, copy=True)
+    return to_global(action, current_SE3, id_list, R, fix_orientation)
 
 
 def install_postprocess():

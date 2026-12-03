@@ -1,0 +1,64 @@
+# Blue mold extrinsics, manual nudge 2026-12-02 15:05.
+# Parent: /home/boeing/umi_ft_ws/worktrees/UMI-FT-r1rel_local/PyriteConfig/tasks/umift/layup_workcell_extrinsics_20261202_blue_fit2.yaml
+# Slider offsets in the fixture frame, after yaw about the mesh centroid.
+# translation mm: -9.0 +0.0 -69.0
+# yaw about fixture +Y deg: +2.5
+# yaw center m: -0.214402 -0.071448 0.011319
+# Orange and training-mold yamls are not modified.
+# Convention: column vectors, v_a = T_a<-b @ v_b; units in meters.
+T_right_base_from_scanner_base:
+- - 1.0
+  - 0.0
+  - 0.0
+  - -0.67
+- - 0.0
+  - 1.0
+  - 0.0
+  - 0.0
+- - 0.0
+  - 0.0
+  - 1.0
+  - 0.0
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+T_right_base_from_fixture:
+- - 0.9942622119349712
+  - -0.045643417842319
+  - -0.09674496000355687
+  - 0.12427655021455654
+- - 0.02847892522143268
+  - 0.9847045059663486
+  - -0.17188982540795872
+  - 0.8883206278424782
+- - 0.10311102888913447
+  - 0.1681481095558419
+  - 0.9803539494063845
+  - 0.5998093650121447
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+T_scanner_base_from_fixture:
+- - 0.9942622119349712
+  - -0.045643417842319
+  - -0.09674496000355687
+  - 0.7942765502145566
+- - 0.02847892522143268
+  - 0.9847045059663486
+  - -0.17188982540795872
+  - 0.8883206278424782
+- - 0.10311102888913447
+  - 0.1681481095558419
+  - 0.9803539494063845
+  - 0.5998093650121447
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+scan_heatmap_extent_stringer_scanner_v2:
+  x_min: 0.3652
+  x_max: 0.7501
+  z_min: 0.3797
+  z_max: 0.594

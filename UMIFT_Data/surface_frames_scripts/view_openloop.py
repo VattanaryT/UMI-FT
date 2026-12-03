@@ -695,6 +695,16 @@ def episode_payload(exports: list, episode: int, mesh_t0_ok: bool = True, frames
                 "v2_l": rounded(step_label[iser, 1], 4),
                 "n_p": rounded(step_pred[iser, 2], 4),
                 "n_l": rounded(step_label[iser, 2], 4),
+                "vt_n_p": (
+                    rounded(step_pred[iser, 11], 4)
+                    if step_pred.shape[-1] > 11 and str(exp["settings"].get("role", "")).startswith("r1rel")
+                    else None
+                ),
+                "vt_n_l": (
+                    rounded(step_label[iser, 11], 4)
+                    if step_label.shape[-1] > 11 and str(exp["settings"].get("role", "")).startswith("r1rel")
+                    else None
+                ),
                 "stiff_p": rounded(step_pred[iser, 18], 4),
                 "stiff_l": rounded(step_label[iser, 18], 4),
                 "ang": rounded(ang[iser], 3),
@@ -1601,7 +1611,7 @@ async function paintCursor() {
   });
   const x = {domain: [0, 1], automargin: false, title: ""};
   const br = run.q_break;
-  const rel = run.role === "r1rel";
+  const rel = String(run.role || "").indexOf("r1rel") === 0;
   const a = rel ? "x" : "v1";
   const b = rel ? "y" : "v2";
   const c = rel ? "z" : "δn";
@@ -1614,6 +1624,10 @@ async function paintCursor() {
     line(data.force_t, data.force, "||F||", "#e67e22", "x2", null, data.force_break),
     line(run.q_t, run.n_p, c + " pred", DIM.n.pred, "x3", "dash", br),
     line(run.q_t, run.n_l, c + " label", DIM.n.label, "x3", null, br),
+    ...(run.vt_n_p ? [
+      line(run.q_t, run.vt_n_p, "VT n pred", "#ff9f1a", "x3", "dash", br),
+      line(run.q_t, run.vt_n_l, "VT n label", "#f4d03f", "x3", null, br),
+    ] : []),
     line(run.q_t, run.ang, d, DIM.ang.pred, "x4", "dash", br),
     line(run.q_t, run.stiff_p, "stiff pred", DIM.stiff.pred, "x5", "dash", br),
     line(run.q_t, run.stiff_l, "stiff label", DIM.stiff.label, "x5", null, br)
@@ -1904,6 +1918,94 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, b"not found", "text/plain")
 
 
+R1REL_EXPORT = EXPORT_ROOT / "r1rel_df82d01f0d23_fixdt"
+R1REL_LOCAL_EXPORT = EXPORT_ROOT / "r1rel_local_e200_same_episodes"
+R1REL_LOCAL_CKPT = Path(
+    "/mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r1rel_local/latest_e200.ckpt"
+)
+R1REL_LOCAL_NORM = (
+    Path(__file__).resolve().parent
+    / "assets"
+    / "oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl"
+)
+R1REL_LOCAL_ZARR = Path(
+    "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/"
+    "r1rel_local/acp_replay_buffer.zarr"
+)
+
+
+def ensure_r1rel_local_export() -> Path:
+    """Predict r1rel-local on the baseline export's episodes. Skip if the npz is there."""
+    needed = sorted(R1REL_EXPORT.glob("episode_*.npz"))
+    done = [R1REL_LOCAL_EXPORT / path.name for path in needed]
+    if needed and all(path.is_file() for path in done) and (R1REL_LOCAL_EXPORT / "settings.json").is_file():
+        return R1REL_LOCAL_EXPORT
+    import export_openloop as ex
+    from r1rel_local_convert import reset_query_carry, set_query_carry, to_global
+
+    R1REL_LOCAL_EXPORT.mkdir(parents=True, exist_ok=True)
+    policy, cfg, stock, device = ex.load_policy(R1REL_LOCAL_CKPT, "cuda")
+    from diffusion_policy.common.drop_depth_inputs import apply_drop_depth_inputs
+    from omegaconf import OmegaConf
+
+    apply_drop_depth_inputs(cfg)
+    OmegaConf.set_struct(cfg.task.dataset, False)
+    cfg.task.dataset._target_ = "r1rel_local_dataset.UmiFTDatasetR1RelLocal"
+    ex.point_dataset(cfg, R1REL_LOCAL_ZARR, R1REL_LOCAL_NORM, R1REL_LOCAL_EXPORT)
+    train_ds, val_ds = ex.build_datasets(cfg)
+    settings = {
+        "role": "r1rel_local",
+        "ckpt": str(R1REL_LOCAL_CKPT),
+        "checkpoint_epoch": 200,
+        "execution_horizon": 6,
+        "dataset": str(R1REL_LOCAL_ZARR),
+        "normalizer": str(R1REL_LOCAL_NORM),
+        "decode": "to_global with mold_R_follow_0; pred vs label is the follow-frame action",
+        "episodes_from": str(R1REL_EXPORT),
+    }
+    (R1REL_LOCAL_EXPORT / "settings.json").write_text(json.dumps(settings, indent=2))
+    for npz_path in sorted(R1REL_EXPORT.glob("episode_*.npz")):
+        base_blob = np.load(npz_path)
+        episode = int(npz_path.stem.split("_")[-1])
+        split = str(base_blob["split"])
+        dataset = val_ds if split == "val" else train_ds
+        lookup = {
+            (int(epi), int(rgb)): i
+            for i, (epi, rgb) in enumerate(dataset.sampler.indices)
+        }
+        rgb_ids = np.asarray(base_blob["query_rgb_idx"])
+        preds, labels, raw_pos = [], [], []
+        for done, rgb_id in enumerate(rgb_ids, start=1):
+            key = (episode, int(rgb_id))
+            if key not in lookup:
+                raise SystemExit(f"episode {episode} rgb {rgb_id} is not in the {split} sampler")
+            token = set_query_carry(dataset._R_at(episode, int(rgb_id)))
+            try:
+                obs, action = dataset.sampler.sample_sequence(lookup[key])
+            finally:
+                reset_query_carry(token)
+            pred = ex.predict_one(policy, obs, device, stock, "r1rel_local", int(rgb_id))
+            label = np.asarray(action["sparse"], dtype=np.float64)
+            anchor = int(np.asarray(base_blob["action_robot_idx"])[done - 1, 0])
+            carry = dataset._R_at(episode, int(rgb_id))
+            se3 = np.eye(4)
+            se3[:3, :3] = np.asarray(base_blob["tcp_R"])[min(anchor, len(base_blob["tcp_R"]) - 1)]
+            se3[:3, 3] = np.asarray(base_blob["tcp_xyz"])[min(anchor, len(base_blob["tcp_xyz"]) - 1)]
+            _absolute, virtual, _stiffness, _eoat = to_global(pred, [se3], [0], carry)
+            preds.append(pred)
+            labels.append(label)
+            raw_pos.append(np.asarray(virtual[0])[:, :3, 3])
+            if done % 25 == 0 or done == len(rgb_ids):
+                print(f"[view_openloop] r1rel-local ep {episode} {done}/{len(rgb_ids)}", flush=True)
+        out = {key: np.asarray(base_blob[key]) for key in base_blob.files}
+        out["pred_action"] = np.stack(preds)
+        out["label_action"] = np.stack(labels)
+        out["raw_pos"] = np.stack(raw_pos)
+        np.savez_compressed(R1REL_LOCAL_EXPORT / npz_path.name, **out)
+        base_blob.close()
+    return R1REL_LOCAL_EXPORT
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--export", type=Path, action="append", default=None)
@@ -1913,12 +2015,19 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--frames_npz", type=Path, default=None)
+    parser.add_argument("--r1rel-pair", action="store_true",
+                        help="Add baseline r1rel and r1rel-local open-loop on the same episodes.")
     parser.add_argument("--heading-tilt", action="store_true",
                         help="Add heading-tilt e100 and causal-foot e199 frames.")
     parser.add_argument("--heading-ckpt", type=Path, default=None)
     parser.add_argument("--causal-ckpt", type=Path, default=None)
     args = parser.parse_args()
     export_paths = list(args.export or [])
+    if args.r1rel_pair:
+        if not R1REL_EXPORT.is_dir():
+            raise SystemExit(f"missing baseline export {R1REL_EXPORT}")
+        export_paths.append(R1REL_EXPORT)
+        export_paths.append(ensure_r1rel_local_export())
     for ckpt in args.ckpt or []:
         matched = exports_for_checkpoint(ckpt)
         if not matched:

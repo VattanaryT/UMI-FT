@@ -36,6 +36,7 @@ FIELD = (
 )
 ODOM_ROOT = Path("/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr")
 R1REL = ODOM_ROOT / "r1rel_world" / "acp_replay_buffer.zarr"
+R1REL_LOCAL = ODOM_ROOT / "r1rel_local" / "acp_replay_buffer.zarr"
 R4VT = ODOM_ROOT / "r4vt_world_fixb_tilt" / "acp_replay_buffer.zarr"
 LABEL_STATS = ODOM_ROOT / "shared" / "label_stats.json"
 R4VT_EXCLUDED = (35, 44)
@@ -560,6 +561,15 @@ function hideUnlessVt(trace) {
   return trace;
 }
 
+function labelStages(d, axis) {
+  if (!d.stage_t) return [];
+  return [
+    line(d.stage_t, d.stage_a_n, "a label norm n", "#aab", axis),
+    line(d.stage_t, d.stage_b_n, "b/c label follow n", "#f4d03f", axis),
+    line(d.stage_t, d.stage_b_t1, "b/c label t1", "#f5b7b1", axis),
+    line(d.stage_t, d.stage_d_n, "d label world n", "#ff9f1a", axis)
+  ];
+}
 function plotTraces(d) {
   const force = line(d.force_t, d.force, "||F||", "#e67e22", "x2");
   if (!d.r4) {
@@ -569,7 +579,7 @@ function plotTraces(d) {
       line(d.sig_t, d.dz, "dz", "#3498db", "x"),
       force,
       line(d.sig_t, d.dang, "dR deg", "#f4d03f", "x3")
-    ];
+    ].concat(labelStages(d, "x"));
   }
   return [
     line(d.sig_t, d.v1, "v1", "#e74c3c", "x"),
@@ -580,7 +590,7 @@ function plotTraces(d) {
     hideUnlessVt(line(d.sig_t, d.vt_t1 || [], "vt·t1", "#f5b7ff", "x3")),
     hideUnlessVt(line(d.sig_t, d.vt_t2 || [], "vt·t2", "#d7bde2", "x3")),
     hideUnlessVt(line(d.sig_t, d.vt_n || [], "vt·n", "#f5b041", "x3"))
-  ];
+  ].concat(labelStages(d, "x3"));
 }
 
 function vline(n) {
@@ -945,14 +955,51 @@ class Handler(BaseHTTPRequestHandler):
         # r4 and r4vt store an identity virtual target. The press lives on the
         # source zarr for r4, and on the corrected r1rel copy for r4vt.
         vt_xyz = None if vt_src is None else virtual_target_xyz(vt_src["data"][f"episode_{episode}"])
-        payload = episode_payload(root, episode, r4, self._frame_times(episode), vt_xyz)
+        try:
+            frame_t = self._frame_times(episode)
+        except FileNotFoundError:
+            frame_t = np.zeros(0)
+        payload = episode_payload(root, episode, r4, frame_t, vt_xyz)
         t0 = float(np.asarray(root["data"][f"episode_{episode}"]["rgb_time_stamps_0"]).reshape(-1)[0])
         payload["shade"] = shade_spans(self.bad_spans, episode, t0)
         payload["r4vt"] = mode == "r4vt"
         payload["excluded"] = mode == "r4vt" and episode in R4VT_EXCLUDED
         attach_raw_odom(payload, self.names[episode])
         attach_corrected_pose(payload, self.names[episode])
+        attach_label_stages(payload, episode)
         self._send(200, json.dumps(payload).encode(), "application/json")
+
+
+def attach_label_stages(payload: dict, episode: int) -> None:
+    """Training-label stages a–d from the r1rel-local zarr. Existing series stay."""
+    root = zarr.open(str(R1REL_LOCAL), "r")
+    key = f"episode_{episode}"
+    if key not in root["data"] or "mold_R_follow_0" not in root["data"][key]:
+        return
+    from convert_control_log_for_view_rollout import _normalizer
+
+    episode_group = root["data"][key]
+    pose = np.asarray(episode_group["ts_pose_fb_0"], dtype=np.float64)
+    virtual = np.asarray(episode_group["ts_pose_virtual_target_0"], dtype=np.float64)
+    follow = np.asarray(episode_group["mold_R_follow_0"], dtype=np.float64).reshape(-1, 3, 3)
+    robot_t = np.asarray(episode_group["robot_time_stamps_0"], dtype=np.float64).reshape(-1)
+    count = min(len(pose), len(virtual), len(follow), len(robot_t))
+    index = stride_idx(count, SERIES_CAP)
+    delta = np.einsum("nji,nj->ni", follow[index], virtual[index, :3] - pose[index, :3])
+    scale, offset = _normalizer()
+    normalized = delta * scale[9:12] + offset[9:12]
+    world_n = np.einsum("ij,ij->i", virtual[index, :3] - pose[index, :3], follow[index, :, 2])
+    t0 = float(np.asarray(episode_group["rgb_time_stamps_0"]).reshape(-1)[0])
+    payload["stage_t"] = rounded(robot_t[index] - t0, 3)
+    payload["stage_a_n"] = rounded(normalized[:, 2], 4)
+    payload["stage_b_n"] = rounded(delta[:, 2], 4)
+    payload["stage_b_t1"] = rounded(delta[:, 0], 4)
+    payload["stage_b_t2"] = rounded(delta[:, 1], 4)
+    payload["stage_d_n"] = rounded(world_n, 4)
+    payload["stage_note"] = (
+        "a is the r1rel-local normalizer applied to the follow-frame label. "
+        "b/c is R_follow.T @ (p_vt - p_tcp). d is that same offset along the follow normal."
+    )
 
 
 def main() -> None:
