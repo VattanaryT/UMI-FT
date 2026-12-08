@@ -32,7 +32,7 @@ pytestmark = pytest.mark.slow
 
 STRIDE = 20
 CONTACT_N = 5.0
-SIGNED_MM = 3.0
+REPORT_MM = 3.0
 THRESHOLDS = SCRIPTS / "configs" / "filter_episodes.yaml"
 V4_LEVER = (-0.01, -0.172, -0.1454)
 V35_LEVER = (-0.01, -0.157, -0.136)
@@ -107,8 +107,9 @@ def _gate_episode(group, thresholds) -> dict:
     rotation, _position = pose7_to_Rp(np.asarray(group["ts_pose_fb_0"])[keep])
     dot = np.sum(np.einsum("nij,nj->ni", rotation, aligned[keep, :3]) * normal[keep], axis=1)
     neg_frac = float(np.mean(dot < 0.0))
+    limit_mm = float(thresholds["signed_median_mm"])
     reasons = []
-    if abs(median_mm) >= SIGNED_MM:
+    if abs(median_mm) > limit_mm:
         reasons.append(f"signed median {median_mm:+.2f} mm")
     if neg_frac > float(thresholds["neg_force_frac"]):
         reasons.append(f"F·n<0 {neg_frac:.0%}")
@@ -117,6 +118,7 @@ def _gate_episode(group, thresholds) -> dict:
         "why": "; ".join(reasons),
         "median_mm": median_mm,
         "neg_frac": neg_frac,
+        "within_3": abs(median_mm) <= REPORT_MM,
     }
 
 
@@ -132,12 +134,14 @@ def _check_dataset(spec) -> dict:
     names = _names(labels)[: spec["episodes"]]
     thresholds = load_thresholds(THRESHOLDS)
     failures = []
-    counts = {"pass": 0, "fail": 0, "excluded": 0}
+    counts = {"pass": 0, "fail": 0, "excluded": 0, "within_3": 0}
     stats = []
     for name in names:
         stats.append(_episode_sample(source[name]))
         gate = _gate_episode(labels[name], thresholds)
         counts[gate["status"]] += 1
+        if gate.get("within_3"):
+            counts["within_3"] += 1
         if gate["status"] == "fail":
             failures.append(f"{spec['name']} {name} {gate['why']}")
     held = [name for name, flag in zip(_names(labels), get_val_mask(len(_names(labels)), 0.1, seed=42)) if flag][:3]
@@ -202,7 +206,8 @@ def test_v4_and_v35_match_their_fields():
         print(
             f"\n[{spec['name']}] sessions {len(report['sessions'])} "
             f"gate pass {counts['pass']} fail {counts['fail']} excluded {counts['excluded']} "
-            f"of {sum(counts.values())}"
+            f"of {counts['pass'] + counts['fail'] + counts['excluded']}; "
+            f"within ±3 mm {counts['within_3']}"
         )
         if spec["name"] == "stringer_v3.5":
             print(f"  r1rel subset is the first 50 ({report['sessions'][49]} and earlier)")
