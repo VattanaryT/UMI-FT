@@ -47,6 +47,7 @@ _SCHEMA = {
     "follow_seed_tcp": "???",
     "follow_jump_guard": "???",
     "follow_max_step_deg": "???",
+    "follow_omega_deg_s": "???",
     "packer_incremental": "???",
     "ffs_depth": "???",
     "exec_horizon": "???",
@@ -192,6 +193,7 @@ def apply(cfg: dict) -> None:
     os.environ["UMIFT_FOLLOW_SEED_TCP"] = _flag(bool(cfg["follow_seed_tcp"]))
     os.environ["UMIFT_FOLLOW_JUMP_GUARD"] = _flag(bool(cfg["follow_jump_guard"]))
     os.environ["UMIFT_FOLLOW_MAX_STEP_DEG"] = str(cfg["follow_max_step_deg"])
+    _set("UMIFT_FOLLOW_OMEGA_DEG_S", cfg["follow_omega_deg_s"])
     os.environ["UMIFT_PACKER_INCREMENTAL"] = _flag(bool(cfg["packer_incremental"]))
     os.environ["UMIFT_EXEC_HORIZON"] = str(int(cfg["exec_horizon"]))
     os.environ["UMIFT_ENSEMBLE"] = _flag(bool(cfg["ensemble"]))

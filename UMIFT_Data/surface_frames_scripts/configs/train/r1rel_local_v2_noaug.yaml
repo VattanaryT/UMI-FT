@@ -1,0 +1,14 @@
+# Primary run. Same zarr and normalizer as the aug ablation. Augmentation off.
+commit: uncommitted
+task: umift_oct_fixb_r1rel_local_v2
+run_name: r1rel_local_v2
+dataset_zarr: /gscratch/scrubbed/vtevy/umidata/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+long_dt: /gscratch/scrubbed/vtevy/umidata/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/long_dt_gt_100ms.npz
+normalizer: oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl
+normalizer_sha256: 68f2db3362a2ee382ca519aae8bc55d552aedbee544a4ee12068660f0ae1e5a7
+epochs: 200
+batch_size: 64
+topk: 2
+checkpoint_dir: /gscratch/scrubbed/vtevy/training_outputs/r1rel_local_v2
+lateral_offset_m: 0.01
+lateral_offset_prob: 0.0

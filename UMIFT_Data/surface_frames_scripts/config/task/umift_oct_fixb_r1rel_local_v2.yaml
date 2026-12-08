@@ -1,0 +1,20 @@
+# v2: anchor sign rule, carry-frame t2 recovery, lateral scale in the anchor pickle.
+# Augmentation is off here. The aug ablation sets lateral_offset_prob in its train yaml.
+# Inherits the h4s horizons. Stiffness labels are the hardlinked ACP arrays.
+defaults:
+  - umift_oct_fixb_r1rel_local_h4s
+  - _self_
+
+name: OCT-V35-FIXB-R1REL-LOCAL-V2
+
+dataset_path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+
+dataset:
+  action_normalizer_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/assets/oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl
+  action_normalizer_sha256: 68f2db3362a2ee382ca519aae8bc55d552aedbee544a4ee12068660f0ae1e5a7
+  lateral_offset_m: 0.01
+  lateral_offset_prob: 0.0
+  long_dt_mask_path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/long_dt_gt_100ms.npz
+  exclusion_stats_path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/r1rel_local_v2_anchor/exclusion_stats.json
+  pose_jump_flag_path: null
+  exclude_episodes: []

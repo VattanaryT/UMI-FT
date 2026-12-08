@@ -17,6 +17,7 @@ stiffness_max: null
 follow_seed_tcp: false
 follow_jump_guard: false
 follow_max_step_deg: 10
+follow_omega_deg_s: 180
 packer_incremental: false
 ffs_depth: false
 exec_horizon: 6

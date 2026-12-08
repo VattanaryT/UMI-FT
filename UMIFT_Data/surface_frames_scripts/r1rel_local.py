@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -26,9 +27,12 @@ from r1rel_local_convert import (  # noqa: F401
 )
 
 _STOCK_POSTPROCESS = action21_postprocess
-# 180 deg/s is 0.9 deg on a 5 ms sample. 90 deg/s leaves >30 deg gaps for longer than 1 s.
+# 180 deg/s is the ablation. Unset UMIFT_FOLLOW_OMEGA_DEG_S uses the sign rule.
 FOLLOW_OMEGA_DEG_S = 180.0
+# A shorter step is hold-the-past-sign, not a vote. Episode start is below this.
+SIGN_MOTION_M = 0.005
 _TANGENT_FLIP = np.diag([-1.0, -1.0, 1.0])
+_smooth_table = None
 
 
 def step_carry(prev_carry, prev_tool, field, tool):
@@ -94,6 +98,67 @@ def step_toward(prev: np.ndarray, target: np.ndarray, max_rad: float) -> np.ndar
     )
     delta = np.eye(3) + np.sin(step) * k + (1.0 - np.cos(step)) * (k @ k)
     return prev @ delta
+
+
+def follow_omega_deg_s():
+    """Ablation rate, or None for the causal sign rule. Unset and null are None."""
+    raw = os.environ.get("UMIFT_FOLLOW_OMEGA_DEG_S", "").strip().lower()
+    if raw in ("", "none", "null"):
+        return None
+    return float(raw)
+
+
+def sign_frames_and_anchors(
+    frames, feet, prev_frame=None, prev_foot=None, prev_anchor=None
+):
+    """Sign from an anchor foot, plus the anchor in effect after each sample.
+
+    The anchor moves only when ``|feet[i] - anchor| >= SIGN_MOTION_M``. Between
+    decisions the previous output's sign is held. Sample 0, with no previous
+    foot, keeps the stored t1 and anchors at ``feet[0]``. ``propagate_t1`` is
+    not used. ``prev_anchor`` is that anchor; it defaults to ``prev_foot``.
+    """
+    frames = np.asarray(frames, dtype=np.float64).reshape(-1, 3, 3)
+    feet = np.asarray(feet, dtype=np.float64).reshape(-1, 3)
+    if len(frames) != len(feet):
+        raise RuntimeError(f"frames {len(frames)} != feet {len(feet)}")
+    out = np.empty_like(frames)
+    anchors = np.empty_like(feet)
+    if len(frames) == 0:
+        return out, anchors
+    if prev_frame is None:
+        out[0] = frames[0]
+        anchors[0] = feet[0]
+        start = 1
+        prev_t1 = np.array(frames[0, :, 0], copy=True)
+        anchor = np.array(feet[0], copy=True)
+    else:
+        if prev_foot is None and prev_anchor is None:
+            raise RuntimeError("prev_anchor or prev_foot is required with prev_frame")
+        start = 0
+        prev_t1 = np.asarray(prev_frame, dtype=np.float64).reshape(3, 3)[:, 0].copy()
+        anchor = np.array(prev_foot if prev_anchor is None else prev_anchor, dtype=np.float64, copy=True)
+    for i in range(start, len(frames)):
+        rotation = frames[i]
+        delta = feet[i] - anchor
+        if float(np.linalg.norm(delta)) >= SIGN_MOTION_M:
+            if float(np.dot(rotation[:, 0], delta)) < 0.0:
+                rotation = tangent_flip(rotation)
+            anchor = np.array(feet[i], copy=True)
+        elif float(np.dot(rotation[:, 0], prev_t1)) < 0.0:
+            rotation = tangent_flip(rotation)
+        out[i] = rotation
+        anchors[i] = anchor
+        prev_t1 = rotation[:, 0].copy()
+    return out, anchors
+
+
+def causal_sign_frames(frames, feet, prev_frame=None, prev_foot=None, prev_anchor=None) -> np.ndarray:
+    """``sign_frames_and_anchors`` frames only."""
+    out, _anchors = sign_frames_and_anchors(
+        frames, feet, prev_frame=prev_frame, prev_foot=prev_foot, prev_anchor=prev_anchor
+    )
+    return out
 
 
 def follow_step(prev: np.ndarray, live: np.ndarray, dt_s: float, omega_deg_s: float | None = None) -> np.ndarray:
@@ -181,6 +246,7 @@ _packer = {
     "R_field": None,
     "feet": None,
     "R_follow": None,
+    "anchor": None,
     "ready": 0,
     "foot": None,
     "sealed": False,
@@ -240,6 +306,61 @@ def _project_points(position):
 
 def _frames_at_feet(foot):
     return np.asarray(_mold_field().query(foot)["R"], dtype=np.float64).reshape(-1, 3, 3)
+
+
+def _field_path() -> str:
+    return (
+        os.environ.get("UMIFT_R1REL_LOCAL_FIELD", "").strip()
+        or os.environ.get("UMIFT_MOLD_FIELD", "").strip()
+        or (
+            "/mnt/data/umidata/ft/mold_aware_datasets/"
+            "stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz"
+        )
+    )
+
+
+def _smooth_frames_table():
+    global _smooth_table
+    if _smooth_table is None:
+        path = Path(_field_path()).with_name("fixb_smooth_frames.npz")
+        table = np.load(path)["frames"]
+        if len(table) != len(_mold_field().vertices):
+            raise RuntimeError(f"{path} has {len(table)} frames, field has {len(_mold_field().vertices)}")
+        _smooth_table = table
+    return _smooth_table
+
+
+def smooth_frames_at(feet) -> np.ndarray:
+    """Barycentric frames from the smooth sidecar. Vertex signs agree inside the triangle."""
+    from fixb_field import orthonormal_frames
+
+    feet = np.asarray(feet, dtype=np.float64).reshape(-1, 3)
+    table = _smooth_frames_table()
+    _x, vid, w = _mold_field().closest(feet)
+    t1 = np.asarray(table[vid, :, 0], dtype=np.float64)
+    normal = np.asarray(table[vid, :, 2], dtype=np.float64)
+    ref = t1[np.arange(len(t1)), np.argmax(w, axis=1)]
+    dots = np.einsum("nvc,nc->nv", t1, ref)
+    t1 = np.where(dots[..., None] < 0.0, -t1, t1)
+    blended_t1 = np.einsum("nv,nvc->nc", w, t1)
+    blended_n = np.einsum("nv,nvc->nc", w, normal)
+    return orthonormal_frames(blended_t1, blended_n)
+
+
+def choose_follow(position, timestamps, rgb_times, seed, omega_deg_s):
+    """Shared by the zarr build and the live packer.
+
+    ``omega_deg_s is None`` is the smooth field plus the anchor sign rule.
+    A number is the 180 deg/s ablation on the raw field frames.
+    Returns ``(follow, raw_frames, feet, anchors)``. ``anchors`` is None for the ablation.
+    """
+    frames, feet = _packer_field_frames(position, timestamps, rgb_times)
+    anchors = None
+    if omega_deg_s is None:
+        follow, anchors = sign_frames_and_anchors(smooth_frames_at(feet), feet)
+    else:
+        follow = follow_frames(frames, timestamps, seed, float(omega_deg_s))
+    return follow, frames, feet, anchors
 
 
 def _mold_field():
@@ -340,17 +461,19 @@ def hold_field_jumps(frames, feet, max_step_deg=10.0, max_hop_m=_PACK_HOP_M):
     return out, flags, degs
 
 
-def _store_packer(frames, feet, follow, times, seal: bool) -> None:
+def _store_packer(frames, feet, follow, times, seal: bool, anchors=None) -> None:
     _packer["R_field"] = frames
     _packer["feet"] = feet
     _packer["R_follow"] = follow
+    _packer["anchor"] = anchors
     _packer["ready"] = _ready_count(times, _packer["rgb"], seal or _packer["sealed"])
 
 
 def _rebuild_packer_full(times, seal: bool) -> None:
-    frames, feet = _packer_field_frames(_packer["p"], times, _packer["rgb"])
-    follow = follow_frames(frames, times, _packer["R_tcp"][0], FOLLOW_OMEGA_DEG_S)
-    _store_packer(frames, feet, follow, times, seal)
+    follow, frames, feet, anchors = choose_follow(
+        _packer["p"], times, _packer["rgb"], _packer["R_tcp"][0], follow_omega_deg_s()
+    )
+    _store_packer(frames, feet, follow, times, seal, anchors)
 
 
 def _rebuild_packer_tail(times, seal: bool) -> None:
@@ -378,13 +501,30 @@ def _rebuild_packer_tail(times, seal: bool) -> None:
     rel = replace - start
     frames = np.concatenate([_packer["R_field"][:replace], frames_s[rel:]], axis=0)
     feet = np.concatenate([_packer["feet"][:replace], feet_s[rel:]], axis=0)
-    tail = follow_frames(
-        frames[replace - 1 :],
-        times[replace - 1 :],
-        prev[replace - 1],
-        FOLLOW_OMEGA_DEG_S,
-    )
-    follow = np.concatenate([prev[:replace], tail[1:]], axis=0)
+    omega = follow_omega_deg_s()
+    prev_anchors = _packer["anchor"]
+    if omega is None and (prev_anchors is None or len(prev_anchors) < replace):
+        _rebuild_packer_full(times, seal)
+        return
+    if omega is None:
+        tail, tail_anchor = sign_frames_and_anchors(
+            smooth_frames_at(feet_s[rel:]),
+            feet_s[rel:],
+            prev_frame=prev[replace - 1],
+            prev_anchor=prev_anchors[replace - 1],
+        )
+        follow = np.concatenate([prev[:replace], tail], axis=0)
+        anchors = np.concatenate([prev_anchors[:replace], tail_anchor], axis=0)
+        _store_packer(frames, feet, follow, times, seal, anchors)
+        return
+    else:
+        tail = follow_frames(
+            frames[replace - 1 :],
+            times[replace - 1 :],
+            prev[replace - 1],
+            omega,
+        )
+        follow = np.concatenate([prev[:replace], tail[1:]], axis=0)
     _store_packer(frames, feet, follow, times, seal)
 
 

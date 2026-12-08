@@ -1,0 +1,4 @@
+# v2 inference. Null follow rate is the smooth field and the t1 sign rule.
+extends: base.yaml
+checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2/latest.ckpt
+follow_omega_deg_s: null

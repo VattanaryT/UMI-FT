@@ -24,10 +24,60 @@ def _arm(sampler) -> None:
     sampler.action_to_action_sample = action_local
 
 
+def recovery_weight(horizon: int) -> np.ndarray:
+    """Raised cosine, 0 at step 0 and 1 at the last step.
+
+    The action offset is ``delta * (1 - s(k))``: step 0 stays with the shifted
+    state, and the last step is back on the demo t2.
+    """
+    if horizon < 2:
+        return np.zeros(horizon, dtype=np.float64)
+    step = np.arange(horizon, dtype=np.float64)
+    return 0.5 * (1.0 - np.cos(np.pi * step / (horizon - 1)))
+
+
+def draw_lateral_offset(rng, prob: float, offset_m: float) -> float:
+    """One draw from ``rng``. Uniform in ±offset_m with probability ``prob``."""
+    if prob <= 0.0 or offset_m <= 0.0:
+        return 0.0
+    if float(rng.random()) >= float(prob):
+        return 0.0
+    return float(rng.uniform(-float(offset_m), float(offset_m)))
+
+
+def lateral_recovery(action, eef_pos, delta: float) -> None:
+    """Shift carry-frame t2 by ``delta``. Targets start there and return to the demo.
+
+    ``eef_pos`` and action columns 1 and 10 are meters in the carry frame, relative
+    to the query TCP (``r1rel_local_convert.rebase_eef_pos`` / ``local_action``).
+    Column 1 of the carry rotation is t2.
+    """
+    remain = 1.0 - recovery_weight(int(action.shape[0]))
+    shift = remain * float(delta)
+    if hasattr(action, "detach"):
+        import torch
+
+        shift = torch.as_tensor(shift, dtype=action.dtype, device=action.device)
+    action[:, 1] = action[:, 1] - shift
+    action[:, 10] = action[:, 10] - shift
+    eef_pos[:, 1] = eef_pos[:, 1] - float(delta)
+
+
 class UmiFTDatasetR1RelLocal(UmiFTDatasetR1RelFiltered):
     """October r1rel, positions in ``mold_R_follow_0`` at the query robot index."""
 
-    def __init__(self, shape_meta: dict, dataset_path: str, **kwargs):
+    def __init__(
+        self,
+        shape_meta: dict,
+        dataset_path: str,
+        lateral_offset_m: float = 0.0,
+        lateral_offset_prob: float = 0.0,
+        **kwargs,
+    ):
+        self.lateral_offset_m = float(lateral_offset_m)
+        self.lateral_offset_prob = float(lateral_offset_prob)
+        self._aug_seed = 42
+        self._rng = None
         super().__init__(shape_meta=shape_meta, dataset_path=dataset_path, **kwargs)
         root = zarr.open(dataset_path, "r")
         self._carry = {}
@@ -45,16 +95,49 @@ class UmiFTDatasetR1RelLocal(UmiFTDatasetR1RelFiltered):
             raise IndexError(f"{epi} robot index {index} outside mold_R_follow_0 {len(frames)}")
         return frames[index]
 
+    def _worker_rng(self):
+        """One RNG per worker. ``WorkerInfo.seed`` is stable across runs; no pid.
+
+        ``num_workers=0`` has no worker info, so the configured seed is used.
+        Each call advances the RNG, so a later epoch draws a new offset.
+        """
+        if self._rng is None:
+            seed = self._aug_seed
+            try:
+                import torch.utils.data as data
+
+                info = data.get_worker_info()
+                if info is not None:
+                    seed = int(info.seed)
+            except ImportError:
+                pass
+            self._rng = np.random.default_rng(seed)
+        return self._rng
+
     def __getitem__(self, idx: int):
         epi_id, rgb_id = self.sampler.indices[idx]
         token = set_query_carry(self._R_at(int(epi_id), int(rgb_id)))
         try:
-            return super().__getitem__(idx)
+            sample = super().__getitem__(idx)
         finally:
             reset_query_carry(token)
+        delta = 0.0
+        if self.lateral_offset_prob > 0.0 and self.lateral_offset_m > 0.0:
+            delta = draw_lateral_offset(
+                self._worker_rng(), self.lateral_offset_prob, self.lateral_offset_m
+            )
+        if delta != 0.0:
+            lateral_recovery(
+                sample["action"]["sparse"],
+                sample["obs"]["sparse"]["robot0_eef_pos"],
+                delta,
+            )
+        return sample
 
     def get_validation_dataset(self):
         val_set = super().get_validation_dataset()
         val_set._carry = self._carry
+        val_set.lateral_offset_prob = 0.0
+        val_set._rng = None
         _arm(val_set.sampler)
         return val_set
