@@ -28,7 +28,7 @@ from fixb_field import FixBMoldField  # noqa: E402
 from fixb_labels import pose7_to_Rp  # noqa: E402
 
 OUT = ROOT / "closedloop_sim" / "out_lift_deploy"
-PLOT = ROOT / "UMIFT_Data/surface_frames_scripts/eval/lift_deploy"
+PLOT = ROOT / "experiments/eval/lift_deploy"
 TRAIN = Path("/mnt/data/umidata/ft/training_outputs")
 EPISODES = [9, 12, 28, 37, 41]
 CKPT = {

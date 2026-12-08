@@ -13,7 +13,7 @@ SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parents[1]
 sys.path[:0] = [
     str(SCRIPTS),
-    str(SCRIPTS / "eval"),
+    str(ROOT / "experiments/eval"),
     str(ROOT / "PyriteEnvSuites/scripts"),
     str(ROOT / "PyriteML"),
     str(ROOT / "PyriteConfig"),

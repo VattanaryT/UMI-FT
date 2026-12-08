@@ -58,6 +58,19 @@ def test_added_trace_inside_panel_passes():
     assert diff(spec, live) == []
 
 
+def test_range_inputs_are_locked():
+    spec = _spec()
+    assert spec["view_oct"]["layout"]["ranges"] == [{"id": "ep"}, {"id": "time"}]
+    assert spec["dataset_viewer"]["layout"]["page"]["ranges"] == [{"id": "time"}]
+    assert spec["eval_viewer"]["layout"]["page"]["ranges"] == [{"id": "time"}]
+    dropped = copy.deepcopy(spec["dataset_viewer"]["layout"])
+    dropped["page"]["ranges"] = []
+    assert diff(spec["dataset_viewer"]["layout"], dropped)
+    renamed = copy.deepcopy(spec["eval_viewer"]["layout"])
+    renamed["page"]["ranges"][0]["id"] = "scrub"
+    assert diff(spec["eval_viewer"]["layout"], renamed)
+
+
 def test_layout_and_format_changes_fail():
     spec = _spec()["view_oct"]["layout"]
     reordered = copy.deepcopy(spec)

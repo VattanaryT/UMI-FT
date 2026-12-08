@@ -30,7 +30,7 @@
 #     /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/UMIFT_Data/surface_frames_scripts/fixb_train_oct_v35_r4vt_causal_foot_carry_e200_klone.sbatch \
 #     vtevy@klone.hyak.uw.edu:/gscratch/scrubbed/vtevy/UMI-FT-causal_foot/UMIFT_Data/surface_frames_scripts/
 #   rsync -a -e "ssh -o ControlMaster=auto -o ControlPersist=8h" \
-#     /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/UMIFT_Data/surface_frames_scripts/assets/oct_v35_h4s_r4vt_action_normalizer_minmax_causal_foot_carry_k3000.pkl \
+#     /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/UMIFT_Data/surface_frames_scripts/assets/normalizers/oct_v35_h4s_r4vt_action_normalizer_minmax_causal_foot_carry_k3000.pkl \
 #     vtevy@klone.hyak.uw.edu:/gscratch/scrubbed/vtevy/UMI-FT-causal_foot/UMIFT_Data/surface_frames_scripts/assets/
 #   sbatch /gscratch/scrubbed/vtevy/UMI-FT-causal_foot/UMIFT_Data/surface_frames_scripts/fixb_train_oct_v35_r4vt_causal_foot_carry_e200_klone.sbatch
 
@@ -49,7 +49,7 @@ RUN_TITLE="oct-v35-h4s-r4vt-causal-foot-carry-k3000_e200_bs64_valtopk_${SLURM_JO
 test -f "${SIF}"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/fixb_r4vt_dataset.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/config/task/umift_oct_fixb_r4vt_causal_foot.yaml"
-test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/${NORM_FILE}"
+test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/normalizers/${NORM_FILE}"
 test -d "${DATA_ROOT}/r4vt_causal_foot_carry_k3000/acp_replay_buffer.zarr"
 test -f "${DATA_ROOT}/shared/fixb_smooth_frames.npz"
 test -f "${DATA_ROOT}/shared/long_dt_gt_100ms.npz"
@@ -86,7 +86,7 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     "hydra.searchpath=[file://${SCRIPTS}/config]" \
     task=umift_oct_fixb_r4vt_causal_foot \
     task.dataset_path=/data/r4vt_causal_foot_carry_k3000/acp_replay_buffer.zarr \
-    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/${NORM_FILE}" \
+    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/normalizers/${NORM_FILE}" \
     task.dataset.action_normalizer_sha256="${NORM_SHA}" \
     task.dataset.reduced_r4=true \
     task.dataset.long_dt_mask_path=/data/shared/long_dt_gt_100ms.npz \

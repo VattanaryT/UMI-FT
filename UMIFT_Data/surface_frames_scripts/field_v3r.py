@@ -33,7 +33,7 @@ from mold_aware_runtime import rot6d_rows_to_R  # noqa: E402
 DATA = Path("/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr")
 SRC = DATA / "r4vt_field_v2_k3000/acp_replay_buffer.zarr"
 OUT = DATA / "r4vt_field_v3r"
-NORM = SCRIPTS / "assets/oct_v35_h4s_r4vt_action_normalizer_minmax_field_v3r.pkl"
+NORM = SCRIPTS / "assets/normalizers/oct_v35_h4s_r4vt_action_normalizer_minmax_field_v3r.pkl"
 YAML = SCRIPTS / "config/task/umift_oct_fixb_r4vt_field_v3r.yaml"
 SBATCH = SCRIPTS / "fixb_train_oct_v35_r4vt_field_v3r_e200_klone.sbatch"
 K = 3000.0

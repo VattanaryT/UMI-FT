@@ -206,6 +206,7 @@ def convert_one(label: str, src: Path, T: np.ndarray) -> None:
 NORM_PKL = (
     Path(__file__).resolve().parent
     / "assets"
+    / "normalizers"
     / "oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl"
 )
 POSE_DT_S = 0.16

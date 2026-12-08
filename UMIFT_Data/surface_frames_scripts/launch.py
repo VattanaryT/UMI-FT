@@ -54,6 +54,7 @@ _SCHEMA = {
     "ensemble": "???",
     "ensemble_decay_m": "???",
     "slow_down_factor": "???",
+    "log_dir": None,
 }
 _MODES = ("r1rel_local", "v4")
 _R1REL_ONLY = ("follow_seed_tcp", "follow_jump_guard", "packer_incremental")
@@ -146,7 +147,15 @@ def resolve(path: str | Path) -> dict:
     data["field"] = str(mold["field"])
     data["extrinsics"] = _abs(mold["extrinsics"])
     data["scan_ply"] = scan
+    data["log_dir"] = _rollout_dir(data.get("log_dir"), path)
     return data
+
+
+def _rollout_dir(raw, launch_path: Path) -> str:
+    """log_dir, or /mnt/data/umidata/ft/vtevy/rollouts/<launch yaml stem>."""
+    if raw:
+        return str(Path(str(raw)))
+    return f"/mnt/data/umidata/ft/vtevy/rollouts/{launch_path.stem}"
 
 
 def reject_ffs_without_depth(cfg: dict, shape_meta: dict) -> None:
@@ -167,7 +176,12 @@ def _flag(on: bool) -> str:
 
 
 def apply(cfg: dict) -> None:
-    """Publish flags. Does not import the runner."""
+    """Publish flags. Does not import the runner.
+
+    The control-log directory is set here, before main() imports the runner.
+    """
+    os.environ["PYRITE_CONTROL_LOG_FOLDERS"] = str(cfg["log_dir"])
+    os.environ["UMIFT_RUN_DIR"] = str(cfg["log_dir"])
     if cfg["mode"] == "r1rel_local":
         os.environ["UMIFT_R1REL_LOCAL"] = "1"
         os.environ.pop("UMIFT_V4_FIELD", None)

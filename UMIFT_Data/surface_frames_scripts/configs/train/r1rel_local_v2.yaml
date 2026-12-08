@@ -4,7 +4,7 @@ task: umift_oct_fixb_r1rel_local_v2
 run_name: r1rel_local_v2_aug
 dataset_zarr: /gscratch/scrubbed/vtevy/umidata/mold_aware_datasets/stringer_v4_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
 long_dt: /gscratch/scrubbed/vtevy/umidata/mold_aware_datasets/stringer_v4_fixb/shared/episode_filter_v4.npz
-normalizer: r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+normalizer: UMIFT_Data/surface_frames_scripts/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
 normalizer_sha256: 3b4a0a0fe7468c1e63171dd59b865fb675366613c80c062747944cb68d3cf667
 epochs: 200
 batch_size: 64

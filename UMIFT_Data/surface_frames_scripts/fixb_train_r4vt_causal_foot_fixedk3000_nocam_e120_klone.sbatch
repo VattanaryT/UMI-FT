@@ -34,7 +34,7 @@ test -f "${SIF}"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/nocam_encoder.py"
 test -f "${UMIFT_HOST}/PyriteML/diffusion_policy/model/vision/timm_obs_encoder_with_force.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/config/task/umift_oct_fixb_r4vt_causal_foot_fixedk3000.yaml"
-test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/${NORM_FILE}"
+test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/normalizers/${NORM_FILE}"
 test -d "${DATA_ROOT}/r4vt_causal_foot_fixedk3000/acp_replay_buffer.zarr"
 test -f "${DATA_ROOT}/shared/fixb_smooth_frames.npz"
 test -f "${DATA_ROOT}/shared/long_dt_gt_100ms.npz"
@@ -74,7 +74,7 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     policy._target_=nocam_encoder.NoWristRgbPolicy \
     policy.obs_encoder._target_=nocam_encoder.NoWristRgbEncoder \
     task.dataset_path=/data/r4vt_causal_foot_fixedk3000/acp_replay_buffer.zarr \
-    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/${NORM_FILE}" \
+    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/normalizers/${NORM_FILE}" \
     task.dataset.action_normalizer_sha256="${NORM_SHA}" \
     task.dataset.reduced_r4=true \
     task.dataset.long_dt_mask_path=/data/shared/long_dt_gt_100ms.npz \

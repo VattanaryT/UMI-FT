@@ -4,7 +4,11 @@ output/
 plots/
 # rollout dumps, in the main checkout and every worktree
 runs/
-offline_hw/out/
+*.ckpt
+*.zarr/
+*.bag
+*.h5
+experiments/offline_hw/out/
 submodules/umi_day*
 
 __pycache__
@@ -21,8 +25,10 @@ intermediate_umi_output_before_detect_acuro/
 intermediate_umi_output/
 figs/
 # eval outputs stay local. The scripts are tracked.
-UMIFT_Data/surface_frames_scripts/eval/*
-!UMIFT_Data/surface_frames_scripts/eval/*.py
+# Upstream scripts still write into the old eval directory.
+UMIFT_Data/surface_frames_scripts/eval/
+experiments/eval/*
+!experiments/eval/*.py
 
 # closed-loop sim traces. The *.py files stay tracked.
 closedloop_sim/out/

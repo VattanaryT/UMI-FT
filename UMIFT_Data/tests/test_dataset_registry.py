@@ -28,6 +28,19 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def test_new_outputs_stay_under_outputs_root():
+    doc = yaml.safe_load(REGISTRY.read_text())
+    root = Path(doc["outputs_root"])
+    held = [Path(item["path"]) for item in doc["existing"]]
+    for row in doc["datasets"]:
+        if row.get("existing"):
+            continue
+        path = Path(row["path"])
+        if any(path == old or old in path.parents for old in held):
+            continue
+        assert path == root or root in path.parents, row["name"]
+
+
 def test_registry_paths_and_shas_resolve():
     doc = yaml.safe_load(REGISTRY.read_text())
     rows = list(doc["datasets"]) + list(doc.get("molds") or [])

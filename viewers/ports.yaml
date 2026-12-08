@@ -23,6 +23,10 @@ viewers:
   mold_calib_viser: 8081
   mold_calib_manual_view: 8081
   mold_calib_icp_view: 8082
+  dataset_viewer: 8770
+  eval_viewer: 8771
+  calibration_viewer: 8083
+  plots: null
 
 known_conflicts:
   - port: 8810

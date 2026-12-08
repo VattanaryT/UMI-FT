@@ -212,7 +212,12 @@ def _score_one(name, ckpt, field) -> dict:
             cfg.task.dataset[key] = str(local)
             continue
         if key == "action_normalizer_path":
-            found = next((root / "assets" / path.name for root in (SCRIPTS, V2N) if (root / "assets" / path.name).is_file()), None)
+            found = next((
+                root / "assets" / sub / path.name
+                for root in (SCRIPTS, V2N)
+                for sub in ("normalizers", "indexes", "")
+                if (root / "assets" / sub / path.name).is_file()
+            ), None)
             if found is None:
                 raise SystemExit(f"{name} normalizer {path} not local")
             cfg.task.dataset[key] = str(found)

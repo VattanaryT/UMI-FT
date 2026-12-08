@@ -36,21 +36,21 @@ from PyriteUtility.data_pipeline.wrench_baseline_utils import time_based_moving_
 
 DATA = Path("/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr")
 TRAIN_FIELD = DATA / "shared/fixb_field.npz"
-SMOOTH = SCRIPTS / "eval/smooth_sweep/frames_r020.npz"
+SMOOTH = ROOT / "experiments/eval/smooth_sweep/frames_r020.npz"
 # The 20 mm sidecar was written in the compare worktree and is not in this checkout.
 if not SMOOTH.is_file():
     SMOOTH = Path(
         "/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/"
-        "UMIFT_Data/surface_frames_scripts/eval/smooth_sweep/frames_r020.npz"
+        "experiments/eval/smooth_sweep/frames_r020.npz"
     )
 THIN_FIELD = Path(
     "/mnt/data/umidata/ft/held_out_mold/thin_stringer/transform_check/wall_fix/fixb_field_wall_vertical.npz"
 )
 SRC = DATA / "r4vt_smooth_tcp_track_clean/acp_replay_buffer.zarr"
 OUT = DATA / "r4vt_field_v2_k3000"
-NORM = SCRIPTS / "assets/oct_v35_h4s_r4vt_action_normalizer_minmax_field_v2_k3000.pkl"
-HELD = SCRIPTS / "eval/thin_heldout"
-SNAP = SCRIPTS / "eval/thin_frames"
+NORM = SCRIPTS / "assets/normalizers/oct_v35_h4s_r4vt_action_normalizer_minmax_field_v2_k3000.pkl"
+HELD = ROOT / "experiments/eval/thin_heldout"
+SNAP = ROOT / "experiments/eval/thin_frames"
 K = 3000.0
 CARRY_DEG = 30.0
 UP = np.array([0.0, -1.0, 0.0])
@@ -441,7 +441,7 @@ test -f "${{SIF}}"
 test -f "${{UMIFT_HOST}}/UMIFT_Data/surface_frames_scripts/fixb_r4vt_dataset.py"
 test -f "${{UMIFT_HOST}}/UMIFT_Data/surface_frames_scripts/field_v2_dataset.py"
 test -f "${{UMIFT_HOST}}/UMIFT_Data/surface_frames_scripts/config/task/umift_oct_fixb_r4vt_field_v2.yaml"
-test -f "${{UMIFT_HOST}}/UMIFT_Data/surface_frames_scripts/assets/${{NORM_FILE}}"
+test -f "${{UMIFT_HOST}}/UMIFT_Data/surface_frames_scripts/assets/normalizers/${{NORM_FILE}}"
 test -d "${{DATA_ROOT}}/r4vt_field_v2_k3000/acp_replay_buffer.zarr"
 test -f "${{DATA_ROOT}}/shared/long_dt_gt_100ms.npz"
 
@@ -477,7 +477,7 @@ apptainer exec "${{APPTAINER_ARGS[@]}}" "${{SIF}}" \\
     "hydra.searchpath=[file://${{SCRIPTS}}/config]" \\
     task=umift_oct_fixb_r4vt_field_v2 \\
     task.dataset_path=/data/r4vt_field_v2_k3000/acp_replay_buffer.zarr \\
-    "task.dataset.action_normalizer_path=${{SCRIPTS}}/assets/${{NORM_FILE}}" \\
+    "task.dataset.action_normalizer_path=${{SCRIPTS}}/assets/normalizers/${{NORM_FILE}}" \\
     task.dataset.action_normalizer_sha256="${{NORM_SHA}}" \\
     task.dataset.reduced_r4=true \\
     task.dataset.long_dt_mask_path=/data/shared/long_dt_gt_100ms.npz \\
@@ -537,7 +537,7 @@ def _commands() -> None:
         f"{ssh} vtevy@klone.hyak.uw.edu 'tar -xf {remote}/r4vt_field_v2_k3000.tar -C {remote}'",
         f"rm {tar}",
         f"rsync -a -e \"{ssh}\" {SCRIPTS}/fixb_train_oct_v35_r4vt_field_v2_k3000_e200_klone.sbatch vtevy@klone.hyak.uw.edu:{code}/",
-        f"rsync -a -e \"{ssh}\" {NORM} vtevy@klone.hyak.uw.edu:{code}/assets/",
+        f"rsync -a -e \"{ssh}\" {NORM} vtevy@klone.hyak.uw.edu:{code}/assets/normalizers/",
         f"rsync -a -e \"{ssh}\" {SCRIPTS}/field_v2_dataset.py vtevy@klone.hyak.uw.edu:{code}/",
         f"rsync -a -e \"{ssh}\" {SCRIPTS}/config/task/umift_oct_fixb_r4vt_field_v2.yaml vtevy@klone.hyak.uw.edu:{code}/config/task/",
         f"sbatch {code}/fixb_train_oct_v35_r4vt_field_v2_k3000_e200_klone.sbatch",

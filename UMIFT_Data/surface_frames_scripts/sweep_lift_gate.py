@@ -33,7 +33,7 @@ FIELD = ZARR.parents[1] / "shared/fixb_field.npz"
 HELD = {9, 12, 28, 37, 41}
 WINDOWS = (0.0, 0.05, 0.1, 0.2, 0.5, 1.0)
 GATES = ((5.0, 5.0), (5.0, 4.0), (5.0, 3.0), (6.0, 3.0), (4.0, 2.0))
-OUT = Path(__file__).resolve().parent / "eval/lift_sweep"
+OUT = Path(__file__).resolve().parents[2] / "experiments/eval/lift_sweep"
 CACHE = OUT / "cache"
 
 

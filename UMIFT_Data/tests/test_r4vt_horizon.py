@@ -8,7 +8,7 @@ import zarr
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "surface_frames_scripts"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(SCRIPTS / "eval"))
+sys.path.insert(0, str(SCRIPTS.parents[1] / "experiments/eval"))
 
 import score_sign_flip as scorer  # noqa: E402
 from fixb_labels import pose7_to_Rp  # noqa: E402

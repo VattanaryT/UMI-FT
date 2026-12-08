@@ -15,7 +15,7 @@ LO = 2.0
 HI = 5.0
 C_ON_MM = (0.5, 1.0, 2.0)
 RISE_S = 0.05
-OUT = Path(__file__).resolve().parent / "eval/geom_lift"
+OUT = Path(__file__).resolve().parents[2] / "experiments/eval/geom_lift"
 
 
 def _rising(t, clearance, dt=RISE_S):

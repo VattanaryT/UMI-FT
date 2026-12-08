@@ -23,7 +23,7 @@ V2 = DATA / "r4vt_field_v2_k3000/acp_replay_buffer.zarr"
 V3 = DATA / "r4vt_field_v3r/acp_replay_buffer.zarr"
 THIN = Path(
     "/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/"
-    "UMIFT_Data/surface_frames_scripts/eval/thin_heldout"
+    "experiments/eval/thin_heldout"
 )
 STEPS = (1, 6, 16, 64)
 H = 64

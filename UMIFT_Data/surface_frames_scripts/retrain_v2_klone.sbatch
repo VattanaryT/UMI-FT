@@ -44,7 +44,7 @@ fi
 CODE=/gscratch/scrubbed/vtevy/UMI-FT-retrain_v2/${COMMIT}
 TASK=$(get task)
 ZARR=$(get dataset_zarr)
-NORM=$(get normalizer)
+NORM=$(basename "$(get normalizer)")
 SHA=$(get normalizer_sha256)
 LONG_DT=$(get long_dt)
 EPOCHS=$(get epochs)
@@ -59,7 +59,7 @@ test -f "${SIF}"
 test -d "${CODE}"
 test -d "${ZARR}"
 test -f "${LONG_DT}"
-test -f "${CODE}/UMIFT_Data/surface_frames_scripts/assets/${NORM}"
+test -f "${CODE}/UMIFT_Data/surface_frames_scripts/assets/normalizers/${NORM}"
 mkdir -p "${CKPT}" /gscratch/scrubbed/vtevy/logs/fixb
 
 # Same directory on a resubmit of this commit, so latest.ckpt and wandb resume.
@@ -96,7 +96,7 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     "hydra.searchpath=[file://${SCRIPTS}/config]" \
     "task=${TASK}" \
     "task.dataset_path=${REL_ZARR}" \
-    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/${NORM}" \
+    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/normalizers/${NORM}" \
     "task.dataset.action_normalizer_sha256=${SHA}" \
     "task.dataset.long_dt_mask_path=${REL_LONG}" \
     "task.dataset.lateral_offset_m=${OFFSET_M}" \

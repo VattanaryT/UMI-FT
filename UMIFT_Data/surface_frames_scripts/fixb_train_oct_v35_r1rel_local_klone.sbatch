@@ -40,7 +40,7 @@ test -f "${SIF}"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/r1rel_local_dataset.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/r1rel_local_convert.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/config/task/umift_oct_fixb_r1rel_local_h4s.yaml"
-test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/${NORM_FILE}"
+test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/normalizers/${NORM_FILE}"
 test -d "${DATA_ROOT}/r1rel_local/acp_replay_buffer.zarr"
 test -f "${DATA_ROOT}/shared/long_dt_gt_100ms.npz"
 
@@ -76,7 +76,7 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     "hydra.searchpath=[file://${SCRIPTS}/config]" \
     task=umift_oct_fixb_r1rel_local_h4s \
     task.dataset_path=/data/r1rel_local/acp_replay_buffer.zarr \
-    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/${NORM_FILE}" \
+    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/normalizers/${NORM_FILE}" \
     task.dataset.long_dt_mask_path=/data/shared/long_dt_gt_100ms.npz \
     "task.dataset.exclusion_stats_path=/checkpoints/${RUN_TITLE}/exclusion_stats.json" \
     task.dataset.pose_jump_flag_path=null \

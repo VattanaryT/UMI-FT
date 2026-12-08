@@ -6,6 +6,7 @@ viewers:
     port: 8765
     shows: October stringer_v3.5 dataset. Modes r1rel, r4, r4vt. Wrist image, mold/TCP 3D, force and label time series.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: img
@@ -24,6 +25,9 @@ viewers:
       - virtual target
       - t265
       - t265 fixed
+      ranges:
+      - id: ep
+      - id: time
       options: []
       captions: []
       axes:
@@ -241,6 +245,8 @@ viewers:
     port: 8767
     shows: view_oct plus smooth, track, dof, and track-clean dataset modes. Page is not built.
     kind: blocked
+    error_type: RuntimeError
+    error_contains: view_oct page has no '      line(d.sig_t, d.dang, "dR deg", "#f4d03f", "x3")\n    ];'
     layout:
       error_type: RuntimeError
       error_contains: view_oct page has no '      line(d.sig_t, d.dang, "dR deg", "#f4d03f", "x3")\n    ];'
@@ -251,6 +257,7 @@ viewers:
     port: null
     shows: 'One October demo: wrist and center stills, time slider, tool xyz, speed, distance, force, tag-visible.'
     kind: py
+    html_assign: page
     layout:
       figures:
       - grid:
@@ -323,6 +330,8 @@ viewers:
         - tag: div
           id: readout
         buttons: []
+        ranges:
+        - id: slider
         options: []
         captions:
         - wrist D405
@@ -337,6 +346,7 @@ viewers:
     shows: Open-loop export vs labels. Episode and checkpoint selectors, region and geometry toggles, 3D path, time series,
       optional heading-tilt plots.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: div
@@ -366,6 +376,8 @@ viewers:
       - '1'
       - '6'
       - '64'
+      ranges:
+      - id: time
       options: []
       captions: []
       axes:
@@ -1182,6 +1194,7 @@ viewers:
     shows: Fix B dataset scrubber HTML. Episode transport, frame select, 3D scene, wrist image, r1/r2 path and rate plots,
       timeline, strokes, label-vs-n.
     kind: html
+    attr: HTML
     layout:
       panels:
       - tag: div
@@ -1232,6 +1245,8 @@ viewers:
       - next
       - stroke A
       - stroke B
+      ranges:
+      - id: slider
       options:
       - 0.5x
       - 1x
@@ -1615,6 +1630,7 @@ viewers:
     shows: Hardware closed-loop replay. Rollout select, horizon scrub, 3D view, foot, twist, commanded delta-n, force, pipeline
       plots, wrist and center images.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: figure
@@ -1637,6 +1653,8 @@ viewers:
         id: center
       buttons:
       - Play
+      ranges:
+      - id: h
       options:
       - 0.5x
       - 1x
@@ -1988,6 +2006,7 @@ viewers:
     shows: Hardware r1rel-local rollouts. Port comes from the JSON config. TCP on the mold, gap, VT depth, force, stiffness,
       face angle, spike compare.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: figure
@@ -2007,6 +2026,7 @@ viewers:
       - tag: figure
         id: cmp-path
       buttons: []
+      ranges: []
       options: []
       captions: []
       axes:
@@ -2462,11 +2482,13 @@ viewers:
     port: 8810
     shows: 'One closed-loop sim rollout. Single 3D panel: mold, demo path, sim path colored by force norm, normal cones.'
     kind: html
+    attr: _PAGE
     layout:
       panels:
       - tag: div
         id: c
       buttons: []
+      ranges: []
       options: []
       captions: []
       axes: []
@@ -2502,6 +2524,7 @@ viewers:
     port: 8810
     shows: IK preview HTML next to the mp4. Video plus one 3D panel. Arm sticks are unnamed; the TCP path is named.
     kind: html_fn
+    fn: _html
     layout:
       panels:
       - tag: video
@@ -2509,6 +2532,7 @@ viewers:
       - tag: div
         id: v
       buttons: []
+      ranges: []
       options: []
       captions: []
       axes: []
@@ -2589,6 +2613,10 @@ viewers:
     port: 8812
     shows: scene_view for the checkpoint rollouts. Same panels. Port 8812.
     kind: alias
+    of: scene_view
+    source_has:
+    - scene_view.PORT = 8812
+    - scene_view.main()
     layout:
       source_has:
       - scene_view.PORT = 8812
@@ -2841,3 +2869,1053 @@ viewers:
           path: /touch/{i}/label
         - type: frame
           path: /fixture
+  dataset_viewer:
+    file: viewers/dataset_viewer.py
+    entry: python viewers/dataset_viewer.py
+    port: 8770
+    shows: Dataset. Modes r1rel, r4, r4vt, smooth, track, dof, track-clean, episode, and scrub. Wrist, mold/TCP 3D, force
+      and label series, episode stills, scrubber.
+    kind: py
+    html_assign: page
+    layout:
+      figures:
+      - grid:
+          rows: 3
+          cols: 2
+          specs:
+          - - type: xy
+            - type: scene
+          - - type: xy
+            - type: xy
+          - - type: xy
+            - type: xy
+          subplot_titles:
+          - tool xyz (m)
+          - path colored by speed
+          - speed (m/s)
+          - signed distance (m)
+          - wrist force norm (N)
+          - tag visible (1) vs T265 fill (0)
+          vertical_spacing: 0.08
+          horizontal_spacing: 0.08
+        axes: []
+        traces:
+        - name: x
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: y
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: z
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: speed
+          type: scatter3d
+          mode: markers
+          where: r1c2
+        - name: tag visible
+          type: scatter3d
+          mode: markers
+          where: r1c2
+        - name: speed
+          type: scatter
+          mode: null
+          where: r2c1
+        - name: signed distance
+          type: scatter
+          mode: null
+          where: r2c2
+        - name: force
+          type: scatter
+          mode: null
+          where: r3c1
+        - name: tag
+          type: scatter
+          mode: markers
+          where: r3c2
+        - name: T265 fill
+          type: scatter
+          mode: markers
+          where: r3c2
+      page:
+        panels:
+        - tag: img
+          id: wrist
+        - tag: div
+          id: view3d
+        - tag: div
+          id: plots
+        - tag: img
+          id: center
+        - tag: div
+          id: readout
+        - tag: div
+          id: note
+        - tag: div
+          id: bar
+        - tag: div
+          id: bar2
+        - tag: div
+          id: wrap
+        - tag: div
+          id: scene
+        - tag: div
+          id: side
+        - tag: div
+          id: bottom
+        - tag: div
+          id: cell_r1
+        - tag: div
+          id: lab_r1
+        - tag: div
+          id: cell_fixb
+        - tag: div
+          id: lab_fixb_path
+        - tag: div
+          id: lab_fixb_vel
+        - tag: div
+          id: cell_tl
+        - tag: div
+          id: timeline
+        - tag: div
+          id: cell_st
+        - tag: div
+          id: strokes
+        - tag: div
+          id: cell_co
+        - tag: div
+          id: corr
+        buttons:
+        - r1rel
+        - r4
+        - r4vt
+        - smooth
+        - track
+        - dof
+        - track-clean
+        - episode
+        - scrub
+        - side
+        - top
+        - end
+        - virtual target
+        - t265
+        - t265 fixed
+        - <
+        - '>'
+        - play
+        - prev
+        - next
+        - stroke A
+        - stroke B
+        ranges:
+        - id: time
+        options:
+        - 0.5x
+        - 1x
+        - 2x
+        - 4x
+        - right_base (viser)
+        - fixture (dataset)
+        - ±75 mm
+        - ±150 mm
+        - ±300 mm
+        - ±600 mm
+        captions:
+        - wrist D405
+        - center
+        - tool xyz (m)
+        - path colored by speed
+        - speed (m/s)
+        - signed distance (m)
+        - wrist force norm (N)
+        - tag visible (1) vs T265 fill (0)
+        - r1 path
+        - r2 path
+        - r2 rates
+        - timeline
+        - two strokes
+        - label vs n_z
+        axes:
+        - id: axisLock
+          titles:
+          - x
+          domain: null
+        - id: axisLock
+          titles:
+          - y
+          domain: null
+        - id: axisLock
+          titles:
+          - z
+          domain: null
+        - id: yaxis
+          titles:
+          - v1, v2 (m/s)
+          - step in current TCP (m)
+          domain: 0.70,1
+        - id: yaxis2
+          titles:
+          - N
+          domain: 0.36,0.64
+        - id: yaxis3
+          titles:
+          - n (m)
+          - step rotation (deg)
+          domain: 0,0.30
+        - id: xaxis
+          titles:
+          - x [mm]
+          domain: null
+        - id: yaxis
+          titles:
+          - y [mm]
+          domain: null
+        - id: zaxis
+          titles:
+          - z [mm]
+          domain: null
+        - id: xaxis
+          titles:
+          - k
+          domain: null
+        - id: yaxis
+          titles:
+          - mm
+          domain: null
+        - id: yaxis
+          titles:
+          - mm/s
+          domain: null
+        - id: yaxis2
+          titles:
+          - mm
+          domain: null
+        - id: xaxis
+          titles:
+          - t [s]
+          domain: null
+        - id: yaxis2
+          titles:
+          - psi
+          domain: null
+        - id: xaxis
+          titles:
+          - normalized stroke time
+          domain: null
+        - id: xaxis
+          titles:
+          - n_z
+          domain: null
+        - id: yaxis
+          titles:
+          - r1 Δz [mm]
+          domain: null
+        - id: yaxis2
+          titles:
+          - r2 v_t1 [mm/s]
+          domain: null
+        rebinds: []
+        traces: []
+  eval_viewer:
+    file: viewers/eval_viewer.py
+    entry: python viewers/eval_viewer.py
+    port: 8771
+    shows: Eval. Source open-loop, hardware rollout, or sim. Mold 3D, demo versus policy, force, stiffness, delta-n, and wrist.
+    kind: py
+    html_assign: page
+    layout:
+      figures:
+      - grid:
+          rows: 3
+          cols: 1
+          shared_xaxes: true
+          vertical_spacing: 0.06
+          subplot_titles:
+          - δn mm
+          - clearance mm
+          - '|F·n| N'
+        axes:
+        - id: xaxes
+          title: t (s)
+          where: r3c1
+        traces:
+        - name: δn mm
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: clearance mm
+          type: scatter
+          mode: null
+          where: r2c1
+        - name: '|F·n| N'
+          type: scatter
+          mode: null
+          where: r3c1
+      page:
+        panels:
+        - tag: div
+          id: ckptpath
+        - tag: div
+          id: view3d
+        - tag: div
+          id: plots
+        - tag: div
+          id: headingBar
+        - tag: div
+          id: headingPlots
+        - tag: table
+          id: summary
+        - tag: div
+          id: events
+        - tag: figure
+          id: view
+        - tag: figure
+          id: foot
+        - tag: figure
+          id: twist
+        - tag: figure
+          id: dn
+        - tag: figure
+          id: force
+        - tag: figure
+          id: pipe
+        - tag: figure
+          id: pipe3
+        - tag: img
+          id: wrist
+        - tag: img
+          id: center
+        - tag: figure
+          id: path
+        - tag: figure
+          id: gap
+        - tag: figure
+          id: depth
+        - tag: figure
+          id: stiff
+        - tag: figure
+          id: angle
+        - tag: figure
+          id: cmp-force
+        - tag: figure
+          id: cmp-path
+        - tag: div
+          id: c
+        - tag: video
+          id: null
+        - tag: div
+          id: v
+        - tag: div
+          id: scene-fixb
+        - tag: div
+          id: scene-thin
+        - tag: div
+          id: chamfer
+        - tag: div
+          id: table
+        - tag: div
+          id: arm
+        - tag: div
+          id: path-policy
+        - tag: div
+          id: path-demo
+        - tag: div
+          id: tool-normal
+        - tag: div
+          id: closedloop-mold
+        - tag: div
+          id: closedloop-demo
+        - tag: div
+          id: closedloop-rollout
+        - tag: div
+          id: closedloop-tool
+        - tag: div
+          id: closedloop-vt
+        - tag: div
+          id: closedloop-force
+        buttons:
+        - 6 steps
+        - full chunk
+        - all
+        - crown
+        - fillet
+        - wall
+        - foot + δn
+        - virtual target
+        - only selected
+        - '1'
+        - '6'
+        - '64'
+        - Play
+        - rollout
+        - play
+        - scrub
+        - demo
+        - policy
+        - force-colored path
+        - tool normal
+        - Run
+        - Reload traces
+        ranges:
+        - id: time
+        options:
+        - open-loop
+        - hardware rollout
+        - sim
+        - 0.5x
+        - 1x
+        - 2x
+        captions:
+        - δn mm
+        - clearance mm
+        - '|F·n| N'
+        axes:
+        - id: axisLock
+          titles:
+          - x
+          domain: null
+        - id: axisLock
+          titles:
+          - y
+          domain: null
+        - id: axisLock
+          titles:
+          - z
+          domain: null
+        - id: xaxis
+          titles:
+          - s
+          domain: null
+        - id: yaxis
+          titles:
+          - frame deg
+          domain: null
+        - id: yaxis
+          titles:
+          - ψ deg
+          domain: null
+        - id: yaxis2
+          titles:
+          - tilt deg
+          domain: null
+        - id: yaxis3
+          titles:
+          - geodesic deg
+          domain: null
+        - id: yaxis
+          titles:
+          - ''
+          - r1rel
+          domain: null
+        - id: yaxis2
+          titles:
+          - N
+          domain: null
+        - id: yaxis3
+          titles:
+          - ''
+          - r1rel
+          domain: null
+        - id: yaxis4
+          titles:
+          - ''
+          - r1rel
+          domain: null
+        - id: yaxis5
+          titles:
+          - stiff
+          domain: null
+        - id: xaxis
+          titles:
+          - x
+          domain: null
+        - id: yaxis
+          titles:
+          - y
+          domain: null
+        - id: zaxis
+          titles:
+          - z
+          domain: null
+        - id: yaxis2
+          titles:
+          - normalized
+          domain: null
+        - id: xaxis
+          titles:
+          - t (s)
+          domain: null
+        rebinds: []
+        traces: []
+  calibration_viewer:
+    file: viewers/calibration_viewer.py
+    entry: python viewers/calibration_viewer.py
+    port: 8083
+    shows: Calibration. Modes record, verify, manual, and ICP. Does not command the robot.
+    kind: py
+    layout:
+      groups:
+      - fn: record
+        widgets:
+        - type: markdown
+          label: Record touches on the gray surface. Stay off the orange edges and off the flanges. Click Record touch while
+            the tool is in contact. This does not move the arm.
+        - type: markdown
+          label: Waiting for TCP.
+        - type: button
+          label: Record touch
+        - type: button
+          label: Undo last
+        scene:
+        - type: frame
+          path: /fixture
+        - type: mesh_trimesh
+          path: /mold
+        - type: line_segments
+          path: /edge
+        - type: frame
+          path: /tcp
+        - type: icosphere
+          path: /foot
+        - type: icosphere
+          path: /touches/{i}
+      - fn: verify
+        widgets:
+        - type: checkbox
+          label: Show rigid translation arrow
+          initial_value: false
+        - type: markdown
+          label: Waiting for TCP.
+        - type: slider
+          label: fixture x mm
+          min: -100.0
+          max: 100.0
+          step: 0.5
+          initial_value: 0.0
+        - type: slider
+          label: fixture y mm
+          min: -100.0
+          max: 100.0
+          step: 0.5
+          initial_value: 0.0
+        - type: slider
+          label: fixture z mm
+          min: -100.0
+          max: 100.0
+          step: 0.5
+          initial_value: 0.0
+        - type: slider
+          label: fixture yaw deg
+          min: -45.0
+          max: 45.0
+          step: 0.5
+          initial_value: 0.0
+        - type: button
+          label: Save nudged extrinsics
+        - type: markdown
+          label: 'Recorded touches: none loaded.'
+        scene:
+        - type: frame
+          path: /fixture
+        - type: mesh_trimesh
+          path: /mold
+        - type: frame
+          path: /tcp
+        - type: frame
+          path: /left_tcp
+        - type: icosphere
+          path: /foot
+        - type: line_segments
+          path: /normal
+        - type: line_segments
+          path: /to_target
+        - type: point_cloud
+          path: /tcp_trail
+        - type: line_segments
+          path: /target_normals
+        - type: icosphere
+          path: /next
+        - type: icosphere
+          path: /recorded/{i}
+        - type: label
+          path: /recorded/{i}/label
+        - type: icosphere
+          path: /touches/{i}
+        - type: label
+          path: /touches/{i}/label
+      - fn: manual
+        widgets:
+        - type: markdown
+          label: 'Sliders move the scan mesh against recorded touches: x/y/z mm and roll/pitch/yaw. This does not move the
+            arm.'
+        - type: slider
+          label: x mm
+          min: -60.0
+          max: 60.0
+          step: 0.5
+          initial_value: 0.0
+        - type: slider
+          label: y mm
+          min: -60.0
+          max: 60.0
+          step: 0.5
+          initial_value: 0.0
+        - type: slider
+          label: z mm
+          min: -60.0
+          max: 60.0
+          step: 0.5
+          initial_value: 0.0
+        - type: slider
+          label: roll deg
+          min: -15.0
+          max: 15.0
+          step: 0.1
+          initial_value: 0.0
+        - type: slider
+          label: pitch deg
+          min: -15.0
+          max: 15.0
+          step: 0.1
+          initial_value: 0.0
+        - type: slider
+          label: yaw deg
+          min: -15.0
+          max: 15.0
+          step: 0.1
+          initial_value: 0.0
+        - type: markdown
+          label: RMS
+        - type: button
+          label: Save manual yaml
+        scene:
+        - type: frame
+          path: /fixture
+        - type: mesh_trimesh
+          path: /mesh
+        - type: icosphere
+          path: /touch/{i}
+        - type: label
+          path: /touch/{i}/label
+      - fn: icp
+        widgets: []
+        scene:
+        - type: mesh_trimesh
+          path: /mesh
+        - type: icosphere
+          path: /touch/{i}
+        - type: label
+          path: /touch/{i}/label
+        - type: frame
+          path: /fixture
+  plots:
+    file: viewers/plots.py
+    entry: import viewers.plots
+    port: null
+    shows: Offline figures for open-loop 3D, overlay, scanner summary, r4 delta-R, inference episode, and rollout quick. Not
+      a server.
+    kind: py
+    layout:
+      figures:
+      - grid: {}
+        axes: []
+        traces:
+        - name: expert nominal
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy nominal
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert virtual
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy virtual
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: query starts
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: action arrows (nominal)
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: action arrows (virtual)
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert nominal tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert nominal tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert nominal tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy nominal tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy nominal tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy nominal tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert virtual tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert virtual tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert virtual tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy virtual tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy virtual tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: policy virtual tip
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: mold
+          type: scatter3d
+          mode: markers
+          where: r1c1
+        - name: '{run} {args.target}'
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert tool (fb)
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: expert {args.target}
+          type: scatter3d
+          mode: null
+          where: r1c1
+      - grid:
+          rows: 1
+          cols: 1
+          specs:
+          - - type: scatter3d
+          subplot_titles:
+          - 'episode: predicted vs expert'
+        axes: []
+        traces:
+        - name: expert
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: r1_world_world
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: r2_world_fixb
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: r3_surface_fixb
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: r4_world_fixb_tilt
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: mold
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: mold
+          type: scatter3d
+          mode: null
+          where: r1c1
+        - name: path
+          type: scatter3d
+          mode: null
+          where: r1c1
+      - grid:
+          rows: 3
+          cols: 2
+          specs: '[[{''type'': ''scene''}, {''type'': ''xy''}] for _ in range(3)]'
+          subplot_titles:
+          - path
+          - tilt / twist
+          - path
+          - tilt / twist
+          - path
+          - tilt / twist
+          horizontal_spacing: 0.06
+          vertical_spacing: 0.06
+        axes:
+        - id: xaxes
+          title: time (s)
+          where: r1c1
+        - id: yaxes
+          title: deg
+          where: r1c1
+        traces:
+        - name: path
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: field jump
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: masked ΔR
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: tilt
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: twist
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: jump
+          type: scatter
+          mode: null
+          where: r1c1
+      - grid:
+          rows: 2
+          cols: 4
+          shared_xaxes: false
+          vertical_spacing: 0.1
+          horizontal_spacing: 0.035
+          column_widths:
+          - 0.17
+          - 0.17
+          - 0.17
+          - 0.49
+          row_heights:
+          - 0.46
+          - 0.54
+          specs:
+          - - type: xy
+            - type: xy
+            - type: xy
+            - type: scene
+          - - type: xy
+            - type: xy
+            - type: xy
+            - type: xy
+          subplot_titles:
+          - Policy RGB
+          - Policy depth
+          - Center camera
+          - 3D trajectory
+          - Pose (m)
+          - Force (N)
+          - Stiffness (N/m)
+          - Torque (Nm)
+        axes:
+        - id: xaxes
+          title: time (s)
+          where: r2c1
+        - id: yaxes
+          title: m
+          where: r2c1
+        - id: yaxes
+          title: N
+          where: r2c2
+        - id: yaxes
+          title: N/m
+          where: r2c3
+        - id: yaxes
+          title: Nm
+          where: r2c4
+        traces:
+        - name: rgb
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: depth
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: center
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: nominal 3d
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: virtual 3d
+          type: scatter
+          mode: null
+          where: r1c1
+        - name: feedback 3d
+          type: scatter
+          mode: null
+          where: r1c1
+      mpl:
+      - grid: &id004
+        - 3
+        - 4
+        xlabel: null
+        ylabel: null
+        title: null
+        traces: []
+        args: *id004
+      - args:
+        - 1
+        - 1
+        - 1
+        projection: null
+        xlabel: '|curvature| (1/m), mean(|k1|,|k2|)'
+        ylabel: SD err first step (mm)
+        title: 'r3: SD error vs local curvature'
+        traces:
+        - name: ''
+          type: scatter
+          mode: null
+          where: mpl
+        - name: binned mean
+          type: plot
+          mode: null
+          where: mpl
+      - args:
+        - 1
+        - 1
+        - 1
+        projection: null
+        xlabel: epoch
+        ylabel: loss
+        title: null
+        traces:
+        - name: train
+          type: plot
+          mode: null
+          where: mpl
+        - name: val
+          type: plot
+          mode: null
+          where: mpl
+      - args:
+        - 2
+        - 2
+        - 1
+        projection: 3d
+        xlabel: null
+        ylabel: null
+        title: full path, color = tilt vs −n
+        traces: []
+      - args:
+        - 2
+        - 2
+        - 2
+        projection: 3d
+        xlabel: null
+        ylabel: null
+        title: 'zoom, triads every 10 steps
+
+          field t1/t2/n = red/green/blue; tool = orange/purple/black'
+        traces: []
+      - args:
+        - 2
+        - 1
+        - 2
+        projection: null
+        xlabel: time (s)
+        ylabel: deg
+        title: null
+        traces:
+        - name: tilt vs −n (deg)
+          type: plot
+          mode: null
+          where: mpl
+        - name: twist about n (deg)
+          type: plot
+          mode: null
+          where: mpl
+        - name: field jump
+          type: scatter
+          mode: null
+          where: mpl
+      - args:
+        - 2
+        - 2
+        - 1
+        projection: null
+        xlabel: time s
+        ylabel: force N
+        title: null
+        traces:
+        - name: ''
+          type: plot
+          mode: null
+          where: mpl
+      - args:
+        - 2
+        - 2
+        - 2
+        projection: null
+        xlabel: time s
+        ylabel: commanded δn mm
+        title: null
+        traces:
+        - name: ''
+          type: plot
+          mode: null
+          where: mpl
+      - args:
+        - 2
+        - 2
+        - 3
+        projection: null
+        xlabel: time s
+        ylabel: m/s
+        title: null
+        traces:
+        - name: v1
+          type: plot
+          mode: null
+          where: mpl
+        - name: v2
+          type: plot
+          mode: null
+          where: mpl
+      - args:
+        - 2
+        - 2
+        - 4
+        projection: 3d
+        xlabel: null
+        ylabel: null
+        title: foot
+        traces:
+        - name: ''
+          type: scatter
+          mode: null
+          where: mpl
+        - name: ''
+          type: plot
+          mode: null
+          where: mpl
