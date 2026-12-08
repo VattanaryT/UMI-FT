@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
 """Six hover-and-touch checks of the October extrinsics against the v4 field.
 
-Dry-run draws the planned poses and does not command the arm. Run mode moves
-the right arm only.
+The calibration viewer is port 8083, in the right-arm base frame. --dry-run
+does not open RTDE. --dry-run --arm streams the TCP and does not move.
+--run moves the right arm.
+
+pyrite has numpy and open3d. It does not have viser, trimesh, rtde_control,
+or rtde_receive. The rollout runner reaches the arm through manip_server_pybind,
+which starts the whole control server. This script uses viser from the geodude
+venv and a keyence helper process for RTDE.
 
   source /home/boeing/ros2_ws/src/geodude-teleoperation/.venv/bin/activate
   cd /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames
   export PYTHONPATH="$PWD:$PWD/UMIFT_Data/surface_frames_scripts:$PWD/PyriteConfig:$PYTHONPATH"
-  python UMIFT_Data/surface_frames_scripts/touch_check.py --dry-run
-
-  source /home/boeing/keyence_scan_ws/.venv/bin/activate
-  cd /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames
-  export PYTHONPATH="$PWD:$PWD/UMIFT_Data/surface_frames_scripts:$PWD/PyriteConfig:$PYTHONPATH"
+  python UMIFT_Data/surface_frames_scripts/touch_check.py --dry-run --arm
   python UMIFT_Data/surface_frames_scripts/touch_check.py --run
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -32,7 +36,6 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from PyriteConfig.tasks.umift.workcell_frames import load_workcell_extrinsics
-from mold_calib_check import pose7_base_to_fixture, rotvec_to_pose7
 
 FIELD = Path(
     "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz"
@@ -48,7 +51,8 @@ HOVER_SPEED = 0.020
 DESCEND_SPEED = 0.002
 CONTACT_N = 3.0
 ABORT_N = 15.0
-PORT = 8082
+PORT = 8083
+KEYENCE_PY = Path("/home/boeing/keyence_scan_ws/.venv/bin/python")
 
 
 def in_box(point: np.ndarray) -> bool:
@@ -113,6 +117,7 @@ def plan_point(index: int, foot: np.ndarray, frame: np.ndarray, normal: np.ndarr
         "foot": foot,
         "normal": n,
         "R_fix": R_tool,
+        "R_base": R_base,
         "hover_fix": hover_fix,
         "hover_base": hover_base,
         "end_base": end_base,
@@ -173,147 +178,286 @@ def _print_plans(plans: list[dict]) -> None:
         )
 
 
-def dry_run(plans: list[dict], field_path: Path, extrinsics) -> int:
+def rotvec_to_wxyz(rotvec: np.ndarray) -> np.ndarray:
+    rotvec = np.asarray(rotvec, dtype=np.float64).reshape(3)
+    angle = float(np.linalg.norm(rotvec))
+    quat = np.zeros(4, dtype=np.float64)
+    quat[0] = np.cos(angle / 2.0)
+    if angle > 1e-12:
+        quat[1:] = np.sin(angle / 2.0) * (rotvec / angle)
+    return quat
+
+
+def _base_mesh(path: Path, T_base_from_fix: np.ndarray):
+    import trimesh
+
+    data = np.load(path)
+    vertices = np.asarray(data["vertices"], dtype=np.float64)
+    faces = np.asarray(data["faces"])
+    rotation = np.asarray(T_base_from_fix, dtype=np.float64)[:3, :3]
+    origin = np.asarray(T_base_from_fix, dtype=np.float64)[:3, 3]
+    placed = (rotation @ vertices.T).T + origin
+    mesh = trimesh.Trimesh(vertices=placed, faces=faces, process=False)
+    mesh.visual.face_colors = np.tile(
+        np.array([180, 180, 180, 255], dtype=np.uint8), (len(faces), 1)
+    )
+    return mesh
+
+
+def _frame(server, name: str, rotation: np.ndarray, point: np.ndarray, length: float, label: str):
+    point = np.asarray(point, dtype=np.float64).reshape(3)
+    server.scene.add_frame(
+        name,
+        axes_length=length,
+        axes_radius=length * 0.06,
+        position=tuple(point.tolist()),
+        wxyz=tuple(rotvec_to_wxyz(rotvec_from_matrix(rotation)).tolist()),
+    )
+    server.scene.add_label(
+        name + "/label",
+        label,
+        position=(float(point[0]), float(point[1]) - 0.02, float(point[2])),
+    )
+
+
+def open_viewer(plans: list[dict], field_path: Path, T_base_from_fix: np.ndarray):
     import viser
-    from mold_calib_viser import _add_pose_frame, mesh_from_field
 
     server = viser.ViserServer(host="0.0.0.0", port=PORT)
-    server.scene.add_frame("/fixture", axes_length=0.08, axes_radius=0.003)
-    server.scene.add_mesh_trimesh("/mold", mesh_from_field(field_path))
-    T = extrinsics.T_fixture_from_right_base
-    _add_pose_frame(server, "/right_base", T[:3, :3], T[:3, 3], 0.12, "right_base")
+    server.scene.add_frame("/right_base", axes_length=0.08, axes_radius=0.003)
+    server.scene.add_mesh_trimesh("/mold", _base_mesh(field_path, T_base_from_fix))
+    tcp = server.scene.add_frame("/tcp", axes_length=0.05, axes_radius=0.002)
     segs = []
     for plan in plans:
-        name = f"/verify/{plan['index']}"
-        _add_pose_frame(server, name, plan["R_fix"], plan["hover_fix"], 0.04, f"hover {plan['index']}")
-        segs.append(np.stack([plan["foot"], plan["hover_fix"]]))
+        _frame(
+            server,
+            f"/verify/{plan['index']}",
+            plan["R_base"],
+            plan["hover_base"],
+            0.04,
+            f"hover {plan['index']}",
+        )
+        segs.append(np.stack([plan["hover_base"], plan["end_base"]]))
     server.scene.add_line_segments(
-        "/verify/normals",
+        "/verify/descents",
         points=np.stack(segs),
         colors=(255, 120, 0),
         thickness=0.002,
     )
     print(f"viser http://127.0.0.1:{int(server.get_port())}")
-    print("Dry-run. This process does not move the arm. Ctrl-C closes it.")
+    return server, tcp
+
+
+def mark_contact(server, index: int, point: np.ndarray, err_mm: float) -> None:
+    point = np.asarray(point, dtype=np.float64).reshape(3)
+    server.scene.add_icosphere(
+        f"/touches/{index}",
+        radius=0.006,
+        color=(40, 170, 70),
+        position=tuple(point.tolist()),
+    )
+    server.scene.add_label(
+        f"/touches/{index}/label",
+        f"{err_mm:+.2f} mm",
+        position=(float(point[0]), float(point[1]) - 0.012, float(point[2])),
+    )
+
+
+_RTDE_CHILD = r"""
+import json, sys
+from rtde_receive import RTDEReceiveInterface
+ip, mode = sys.argv[1], sys.argv[2]
+recv = RTDEReceiveInterface(ip)
+ctrl = None
+if mode == "run":
+    from rtde_control import RTDEControlInterface
+    ctrl = RTDEControlInterface(ip)
+for line in sys.stdin:
+    cmd = json.loads(line)
+    op = cmd["op"]
+    if op == "pose":
+        out = list(recv.getActualTCPPose())
+    elif op == "force":
+        out = list(recv.getActualTCPForce())
+    elif op == "speed":
+        out = list(recv.getActualTCPSpeed())
+    elif op == "movel":
+        out = bool(ctrl.moveL(cmd["pose"], float(cmd["speed"]), 0.05, True))
+    elif op == "stopl":
+        if ctrl is not None:
+            ctrl.stopL(2.0)
+        out = True
+    elif op == "quit":
+        break
+    else:
+        out = None
+    print(json.dumps(out), flush=True)
+if ctrl is not None:
+    ctrl.stopL(2.0)
+    ctrl.disconnect()
+recv.disconnect()
+"""
+
+
+class _Arm:
+    """RTDE in the keyence interpreter. control=False never constructs a control interface."""
+
+    def __init__(self, control: bool):
+        if not KEYENCE_PY.is_file():
+            raise MoveAbort(f"keyence python missing: {KEYENCE_PY}")
+        self._proc = subprocess.Popen(
+            [str(KEYENCE_PY), "-c", _RTDE_CHILD, ROBOT_IP, "run" if control else "recv"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+
+    def call(self, cmd: dict):
+        if self._proc.stdin is None or self._proc.stdout is None:
+            raise MoveAbort("RTDE helper has no pipes")
+        self._proc.stdin.write(json.dumps(cmd) + "\n")
+        self._proc.stdin.flush()
+        line = self._proc.stdout.readline()
+        if not line:
+            raise MoveAbort("RTDE helper exited")
+        return json.loads(line)
+
+    def pose(self) -> np.ndarray:
+        return np.asarray(self.call({"op": "pose"}), dtype=np.float64)
+
+    def force(self) -> float:
+        wrench = np.asarray(self.call({"op": "force"}), dtype=np.float64).reshape(-1)
+        return float(np.linalg.norm(wrench[:3]))
+
+    def speed(self) -> float:
+        vel = np.asarray(self.call({"op": "speed"}), dtype=np.float64).reshape(-1)
+        return float(np.linalg.norm(vel[:3]))
+
+    def movel(self, pose: np.ndarray, speed: float) -> None:
+        if not self.call({"op": "movel", "pose": np.asarray(pose, dtype=np.float64).tolist(), "speed": speed}):
+            raise MoveAbort("moveL rejected")
+
+    def stop(self) -> None:
+        try:
+            self.call({"op": "stopl"})
+        except Exception:
+            pass
+
+    def close(self) -> None:
+        try:
+            self.call({"op": "quit"})
+        except Exception:
+            pass
+        self._proc.kill()
+
+
+def show(server, tcp, plans, field_path, T_base_from_fix, stream: bool) -> int:
+    del plans, field_path, T_base_from_fix
+    arm = _Arm(False) if stream else None
+    print("Dry-run. This process does not move the arm. Ctrl-C closes it.", flush=True)
+    if arm is None:
+        print("No RTDE connection.", flush=True)
     try:
         while True:
-            time.sleep(0.5)
+            if arm is not None:
+                pose = arm.pose()
+                tcp.position = tuple(pose[:3].tolist())
+                tcp.wxyz = tuple(rotvec_to_wxyz(pose[3:]).tolist())
+            time.sleep(0.05)
     except KeyboardInterrupt:
         return 0
-
-
-def _force_n(recv) -> float:
-    wrench = np.asarray(recv.getActualTCPForce(), dtype=np.float64).reshape(-1)
-    return float(np.linalg.norm(wrench[:3]))
-
-
-def _speed_m_s(recv) -> float:
-    vel = np.asarray(recv.getActualTCPSpeed(), dtype=np.float64).reshape(-1)
-    return float(np.linalg.norm(vel[:3]))
+    finally:
+        if arm is not None:
+            arm.close()
 
 
 class MoveAbort(RuntimeError):
     pass
 
 
-def _stop(ctrl) -> None:
-    ctrl.stopL(2.0)
-
-
-def move_to(ctrl, recv, pose: np.ndarray, speed: float, stop_n: float | None) -> str:
+def move_to(arm: _Arm, pose: np.ndarray, speed: float, stop_n: float | None) -> str:
     if speed - 1e-9 > max(HOVER_SPEED, DESCEND_SPEED):
         raise MoveAbort(f"speed cap {speed} m/s")
     pose = np.asarray(pose, dtype=np.float64).reshape(6)
-    now = np.asarray(recv.getActualTCPPose(), dtype=np.float64).reshape(6)
+    now = arm.pose()
     if not in_box(now[:3]) or not in_box(pose[:3]):
         raise MoveAbort("TCP or target is outside the workspace box")
-    if not ctrl.moveL(pose.tolist(), float(speed), 0.05, True):
-        raise MoveAbort("moveL rejected")
+    arm.movel(pose, speed)
     deadline = time.time() + 180.0
     try:
         while time.time() < deadline:
-            force = _force_n(recv)
+            force = arm.force()
             if force > ABORT_N:
-                _stop(ctrl)
+                arm.stop()
                 raise MoveAbort(f"|F| {force:.1f} N")
             if stop_n is not None and force > stop_n:
-                _stop(ctrl)
+                arm.stop()
                 return "force"
-            speed_now = _speed_m_s(recv)
+            speed_now = arm.speed()
             if speed_now > speed * 1.25 + 0.002:
-                _stop(ctrl)
+                arm.stop()
                 raise MoveAbort(f"speed {speed_now * 1e3:.1f} mm/s")
-            cur = np.asarray(recv.getActualTCPPose(), dtype=np.float64).reshape(6)
+            cur = arm.pose()
             if np.linalg.norm(cur[:3] - pose[:3]) < 5e-4 and speed_now < 1e-3:
-                _stop(ctrl)
+                arm.stop()
                 return "arrived"
             time.sleep(0.02)
-        _stop(ctrl)
+        arm.stop()
         raise MoveAbort("move timed out")
     except MoveAbort:
-        _stop(ctrl)
+        arm.stop()
         raise
 
 
-def _fixture_xyz(recv, T_fixture_from_base) -> np.ndarray:
-    tcp6 = np.asarray(recv.getActualTCPPose(), dtype=np.float64).reshape(6)
-    pose = pose7_base_to_fixture(rotvec_to_pose7(tcp6), T_fixture_from_base).reshape(7)
-    return pose[:3]
+def fixture_xyz(point_base: np.ndarray, T_fixture_from_base: np.ndarray) -> np.ndarray:
+    transform = np.asarray(T_fixture_from_base, dtype=np.float64)
+    return transform[:3, :3] @ np.asarray(point_base, dtype=np.float64).reshape(3) + transform[:3, 3]
 
 
-def run_touches(plans, vertices, normals, T_fixture_from_base) -> int:
+def run_touches(plans, vertices, normals, T_fixture_from_base, server, tcp) -> int:
     if not all(plan["in_box"] for plan in plans):
         print("Refusing to move. A hover or a descent end is outside the workspace box.")
         return 1
-    from rtde_control import RTDEControlInterface
-    from rtde_receive import RTDEReceiveInterface
-
     print("Right arm only. Ctrl-C during the pause aborts before the first move.", flush=True)
     for left in range(3, 0, -1):
         print(f"  {left}", flush=True)
         time.sleep(1.0)
-    recv = RTDEReceiveInterface(ROBOT_IP)
-    ctrl = RTDEControlInterface(ROBOT_IP)
+    arm = _Arm(True)
     errors = []
     hover_pose = None
     try:
         for plan in plans:
-            force = _force_n(recv)
+            force = arm.force()
             print(f"point {plan['index']}  |F| {force:.2f} N before the move", flush=True)
             if force > ABORT_N:
                 raise MoveAbort(f"point {plan['index']} |F| is already {force:.1f} N")
-            move_to(ctrl, recv, plan["hover_pose"], HOVER_SPEED, None)
+            move_to(arm, plan["hover_pose"], HOVER_SPEED, None)
             hover_pose = plan["hover_pose"]
-            reason = move_to(ctrl, recv, plan["end_pose"], DESCEND_SPEED, CONTACT_N)
-            xyz = _fixture_xyz(recv, T_fixture_from_base)
-            err = signed_mm(xyz, vertices, normals)
-            force = _force_n(recv)
+            reason = move_to(arm, plan["end_pose"], DESCEND_SPEED, CONTACT_N)
+            pose = arm.pose()
+            tcp.position = tuple(pose[:3].tolist())
+            tcp.wxyz = tuple(rotvec_to_wxyz(pose[3:]).tolist())
+            err = signed_mm(fixture_xyz(pose[:3], T_fixture_from_base), vertices, normals)
+            force = arm.force()
             errors.append(err)
+            mark_contact(server, plan["index"], pose[:3], err)
             print(
                 f"point {plan['index']}  normal error {err:+.2f} mm  {reason}  |F| {force:.2f} N",
                 flush=True,
             )
-            move_to(ctrl, recv, hover_pose, HOVER_SPEED, None)
+            move_to(arm, hover_pose, HOVER_SPEED, None)
             hover_pose = None
     except MoveAbort as exc:
         print(f"ABORT {exc}", flush=True)
         if hover_pose is not None:
             try:
-                move_to(ctrl, recv, hover_pose, HOVER_SPEED, None)
+                move_to(arm, hover_pose, HOVER_SPEED, None)
             except Exception as retract_exc:
                 print(f"retract failed: {retract_exc}", flush=True)
-                try:
-                    _stop(ctrl)
-                except Exception:
-                    pass
+                arm.stop()
         return 1
     finally:
-        try:
-            _stop(ctrl)
-            ctrl.disconnect()
-            recv.disconnect()
-        except Exception:
-            pass
+        arm.close()
     rms = float(np.sqrt(np.mean(np.square(errors))))
     print(f"RMS {rms:.2f} mm  over {len(errors)} points", flush=True)
     return 0
@@ -324,6 +468,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--run", action="store_true")
+    parser.add_argument("--arm", action="store_true", help="Stream the TCP. Dry-run still does not move.")
     args = parser.parse_args(argv)
     _self_check()
     if not OCTOBER.is_file():
@@ -335,9 +480,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"field: {FIELD}")
     print(f"extrinsics: {extrinsics.path}")
     _print_plans(plans)
+    server, tcp = open_viewer(plans, FIELD, extrinsics.T_right_base_from_fixture)
     if args.dry_run:
-        return dry_run(plans, FIELD, extrinsics)
-    return run_touches(plans, vertices, normals, extrinsics.T_fixture_from_right_base)
+        return show(server, tcp, plans, FIELD, extrinsics.T_right_base_from_fixture, args.arm)
+    return run_touches(plans, vertices, normals, extrinsics.T_fixture_from_right_base, server, tcp)
 
 
 if __name__ == "__main__":
