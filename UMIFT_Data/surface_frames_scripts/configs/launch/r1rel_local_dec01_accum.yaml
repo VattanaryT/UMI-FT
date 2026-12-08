@@ -1,0 +1,12 @@
+# 1796168206. Same checkpoint and mold as the step-clamp rollout.
+# Per-step lateral was unset (47 mm passed through). Accum limit is 4 mm.
+# Depth never went inside the surface, so the depth cap is not in the log.
+extends: base.yaml
+clamp:
+  enabled: true
+  lateral_mm: null
+  depth_mm: null
+  mode: accum
+  hover_mm: null
+  accum_mm: 4
+  demo_path: null

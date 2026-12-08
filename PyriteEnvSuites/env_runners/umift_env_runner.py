@@ -1788,6 +1788,13 @@ def main():
     _mold_field = os.environ.get("UMIFT_MOLD_FIELD", "").strip()
     if _mold_field:
         control_para["mold_aware_field_npz"] = _mold_field
+    if os.environ.get("UMIFT_LAUNCH_RESOLVED", "").strip():
+        from launch import applied_scan_ply
+
+        _scan_ply = applied_scan_ply()
+        if _scan_ply:
+            control_para["layup_eval_low_ply"] = _scan_ply
+            print(f"[launch] layup_eval_low_ply={_scan_ply}", flush=True)
     if os.environ.get("UMIFT_MAX_DURATION_S", "").strip():
         control_para["max_duration_s"] = float(os.environ["UMIFT_MAX_DURATION_S"])
     # Default stays 6. --exec-horizon N sets this for one run.
@@ -3111,6 +3118,7 @@ def main():
                     log.attrs["wrench_hold_n"] = float(control_para["wrench_hold_n"])
                     log.attrs["bench_lift_m"] = float(bench_lift_m)
             log.attrs["log_policy_vision"] = bool(control_para["log_policy_vision"])
+            log.attrs["layup_eval_low_ply"] = str(control_para["layup_eval_low_ply"])
             log.attrs["stiffness_floor_enabled"] = stiffness_floor is not None
             if stiffness_floor is not None:
                 log.attrs["stiffness_floor_n_per_m"] = float(stiffness_floor)
@@ -3118,6 +3126,10 @@ def main():
             if gt_replay is not None:
                 log.attrs["mode"] = "gt_replay"
                 log.attrs["gt_replay_episode"] = int(gt_replay.episode)
+            if os.environ.get("UMIFT_LAUNCH_RESOLVED", "").strip():
+                from launch import write_launch_record
+
+                write_launch_record(episode_log_path)
             printOrNot(vbs_h1, "Control log:", episode_log_path)
             printOrNot(vbs_h1, "Rollout ID:", rollout_id)
 

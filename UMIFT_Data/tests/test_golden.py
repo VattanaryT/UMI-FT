@@ -40,8 +40,17 @@ def _diff(got, ref):
     return None
 
 
+def _record_golden(path: Path) -> bool:
+    """Paper goldens store rollout actions. record_golden stores queries and decodes."""
+    with np.load(path, allow_pickle=False) as ref:
+        return any(
+            str(key).startswith(("query_", "dec_", "foot_", "batch_", "gt_"))
+            for key in ref.files
+        )
+
+
 def test_golden_outputs():
-    saved = sorted(GOLDEN.glob("*.npz"))
+    saved = sorted(path for path in GOLDEN.glob("*.npz") if _record_golden(path))
     assert saved, "no golden npz; run record_golden.py first"
     current = capture()
     reasons = _explained()

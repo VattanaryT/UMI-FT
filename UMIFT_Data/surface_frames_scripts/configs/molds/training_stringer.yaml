@@ -1,0 +1,4 @@
+name: training_stringer
+field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
+extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+scan_ply: /mnt/data/boeing/scans/scan_20261011_161311/merged.ply

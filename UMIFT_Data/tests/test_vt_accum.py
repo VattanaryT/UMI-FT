@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "surface_frames_scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -36,6 +37,15 @@ class _Runtime:
 
     def _outward_normal(self, rotation):
         return np.asarray(rotation, dtype=np.float64)[..., 2]
+
+
+@pytest.fixture(autouse=True)
+def _restore_clamp_env():
+    saved = os.environ.copy()
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
+    reset_lateral_accum()
 
 
 def _fresh(monkey_env):

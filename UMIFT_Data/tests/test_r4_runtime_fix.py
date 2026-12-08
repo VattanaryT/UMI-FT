@@ -48,7 +48,10 @@ def test_fixb_decode_dt_is_r4vt_only():
     assert "fixb_decode_dt(" in text[r4:other]
     assert "slow_down_factor" not in text[r4:other]
     assert "slow_down_factor" in text[other : other + 350]
-    assert "if action_ensemblers is not None and not r4vt:" in text
+    assert (
+        "if pose_ensemblers is None and action_ensemblers is not None and not r4vt:"
+        in text
+    )
     assert "blend_pose_chunk(" in text
     assert "make_pose_ensembler" in text
     start = text.index("sparse_action_timesteps_s = (")
@@ -231,7 +234,8 @@ def test_live_horizon_stays_6_and_both_arms_replay_it():
     text = RUNNER.read_text()
     assert "raise_exec_horizon_64_to_32" in text
     assert "resolve_execution_horizon(" in text
-    assert 'log.attrs["ensemble_mode"] = "action_blend" if r4vt else "pose"' in text
+    assert 'log.attrs["ensemble_mode"] = (' in text
+    assert '"action_blend" if r4vt else "pose"' in text
     assert 'log.attrs["decode_dt_s"]' in text
     ensemble = (RUNNER.parents[2] / "PyriteUtility/PyriteUtility/planning_control/temporal_ensemble.py").read_text()
     body = ensemble[ensemble.index("def ensemble_pose_chunks"):]

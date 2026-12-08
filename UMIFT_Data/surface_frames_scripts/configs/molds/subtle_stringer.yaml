@@ -1,0 +1,6 @@
+# alias blue. Eye yaml is the later paper replay, not the Dec 1 train log.
+name: subtle_stringer
+aliases: [blue]
+field: /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124/field_pca_r020/fixb_field.npz
+extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics_20261202_blue_eye.yaml
+scan_ply: null

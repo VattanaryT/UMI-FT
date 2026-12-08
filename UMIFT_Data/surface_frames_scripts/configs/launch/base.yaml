@@ -1,0 +1,25 @@
+# r1rel_local hardware launch. Every key is required. Missing and unknown keys raise.
+mode: r1rel_local
+checkpoint: /mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r1rel_local/latest_e200.ckpt
+mold: training_stringer
+clamp:
+  enabled: true
+  lateral_mm: 1
+  depth_mm: 100
+  mode: step
+  hover_mm: null
+  accum_mm: null
+  demo_path: null
+hist_stiffness: true
+tangential_stiffness: 3000
+stiffness_floor: null
+stiffness_max: null
+follow_seed_tcp: false
+follow_jump_guard: false
+follow_max_step_deg: 10
+packer_incremental: false
+ffs_depth: false
+exec_horizon: 6
+ensemble: true
+ensemble_decay_m: 0.01
+slow_down_factor: 2
