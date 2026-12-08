@@ -1,3 +1,21 @@
+outputs_root: /mnt/data/umidata/ft/vtevy
+owner: vtevy
+existing:
+  - name: stringer_v3.5
+    path: /mnt/data/umidata/ft/datasets/stringer_v3.5
+  - name: stringer_v3.5_fixb_odom_corr
+    path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr
+  - name: stringer_v4_fixb
+    path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb
+  - name: oct_v35_h4s_r1rel_local
+    path: /mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r1rel_local
+  - name: r1rel_local_v2
+    path: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2
+  - name: blue_stringer_20261124
+    path: /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124
+  - name: scan_20261011_161311
+    path: /mnt/data/boeing/scans/scan_20261011_161311/merged.ply
+
 # One row per dataset the r1rel_local v2 work touches.
 # A sha is checked only when the path is a file. Zarr paths are directories.
 # v4_replay_follow.py hardcodes layup_workcell_extrinsics_20261116_orange.yaml.
@@ -52,6 +70,7 @@ datasets:
     built_by: 176a75d6d90d2abd29321d3958d1acda914a705f
 
   - name: stringer_v4
+    existing: true
     version: v4
     path: /mnt/data/umidata/ft/datasets/stringer_v4/acp_replay_buffer.zarr
     episodes: 57
