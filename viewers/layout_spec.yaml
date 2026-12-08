@@ -6,6 +6,7 @@ viewers:
     port: 8765
     shows: October stringer_v3.5 dataset. Modes r1rel, r4, r4vt. Wrist image, mold/TCP 3D, force and label time series.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: img
@@ -244,6 +245,8 @@ viewers:
     port: 8767
     shows: view_oct plus smooth, track, dof, and track-clean dataset modes. Page is not built.
     kind: blocked
+    error_type: RuntimeError
+    error_contains: view_oct page has no '      line(d.sig_t, d.dang, "dR deg", "#f4d03f", "x3")\n    ];'
     layout:
       error_type: RuntimeError
       error_contains: view_oct page has no '      line(d.sig_t, d.dang, "dR deg", "#f4d03f", "x3")\n    ];'
@@ -254,6 +257,7 @@ viewers:
     port: null
     shows: 'One October demo: wrist and center stills, time slider, tool xyz, speed, distance, force, tag-visible.'
     kind: py
+    html_assign: page
     layout:
       figures:
       - grid:
@@ -342,6 +346,7 @@ viewers:
     shows: Open-loop export vs labels. Episode and checkpoint selectors, region and geometry toggles, 3D path, time series,
       optional heading-tilt plots.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: div
@@ -1189,6 +1194,7 @@ viewers:
     shows: Fix B dataset scrubber HTML. Episode transport, frame select, 3D scene, wrist image, r1/r2 path and rate plots,
       timeline, strokes, label-vs-n.
     kind: html
+    attr: HTML
     layout:
       panels:
       - tag: div
@@ -1624,6 +1630,7 @@ viewers:
     shows: Hardware closed-loop replay. Rollout select, horizon scrub, 3D view, foot, twist, commanded delta-n, force, pipeline
       plots, wrist and center images.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: figure
@@ -1999,6 +2006,7 @@ viewers:
     shows: Hardware r1rel-local rollouts. Port comes from the JSON config. TCP on the mold, gap, VT depth, force, stiffness,
       face angle, spike compare.
     kind: html
+    attr: PAGE
     layout:
       panels:
       - tag: figure
@@ -2474,6 +2482,7 @@ viewers:
     port: 8810
     shows: 'One closed-loop sim rollout. Single 3D panel: mold, demo path, sim path colored by force norm, normal cones.'
     kind: html
+    attr: _PAGE
     layout:
       panels:
       - tag: div
@@ -2515,6 +2524,7 @@ viewers:
     port: 8810
     shows: IK preview HTML next to the mp4. Video plus one 3D panel. Arm sticks are unnamed; the TCP path is named.
     kind: html_fn
+    fn: _html
     layout:
       panels:
       - tag: video
@@ -2603,6 +2613,10 @@ viewers:
     port: 8812
     shows: scene_view for the checkpoint rollouts. Same panels. Port 8812.
     kind: alias
+    of: scene_view
+    source_has:
+    - scene_view.PORT = 8812
+    - scene_view.main()
     layout:
       source_has:
       - scene_view.PORT = 8812
@@ -2862,6 +2876,7 @@ viewers:
     shows: Dataset. Modes r1rel, r4, r4vt, smooth, track, dof, track-clean, episode, and scrub. Wrist, mold/TCP 3D, force
       and label series, episode stills, scrubber.
     kind: py
+    html_assign: page
     layout:
       figures:
       - grid:
@@ -3111,6 +3126,7 @@ viewers:
     port: 8771
     shows: Eval. Source open-loop, hardware rollout, or sim. Mold 3D, demo versus policy, force, stiffness, delta-n, and wrist.
     kind: py
+    html_assign: page
     layout:
       figures:
       - grid:
