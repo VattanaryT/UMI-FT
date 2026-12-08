@@ -207,6 +207,40 @@ VIEWERS = (
         "port": 8082,
         "shows": "Calibration. Scan mesh moved onto TCP touches, one sphere and label per touch, fixture frame. No GUI sliders.",
     },
+    {
+        "id": "dataset_viewer",
+        "kind": "py",
+        "file": "viewers/dataset_viewer.py",
+        "html_assign": "page",
+        "entry": "python viewers/dataset_viewer.py",
+        "port": 8770,
+        "shows": "Dataset. Modes r1rel, r4, r4vt, smooth, track, dof, track-clean, episode, and scrub. Wrist, mold/TCP 3D, force and label series, episode stills, scrubber.",
+    },
+    {
+        "id": "eval_viewer",
+        "kind": "py",
+        "file": "viewers/eval_viewer.py",
+        "html_assign": "page",
+        "entry": "python viewers/eval_viewer.py",
+        "port": 8771,
+        "shows": "Eval. Source open-loop, hardware rollout, or sim. Mold 3D, demo versus policy, force, stiffness, delta-n, and wrist.",
+    },
+    {
+        "id": "calibration_viewer",
+        "kind": "py",
+        "file": "viewers/calibration_viewer.py",
+        "entry": "python viewers/calibration_viewer.py",
+        "port": 8083,
+        "shows": "Calibration. Modes record, verify, manual, and ICP. Does not command the robot.",
+    },
+    {
+        "id": "plots",
+        "kind": "py",
+        "file": "viewers/plots.py",
+        "entry": "import viewers.plots",
+        "port": None,
+        "shows": "Offline figures for open-loop 3D, overlay, scanner summary, r4 delta-R, inference episode, and rollout quick. Not a server.",
+    },
 )
 
 TRACE_CTORS = {"Scatter", "Scatter3d", "Image", "Bar", "Cone", "Heatmap", "Mesh3d", "Surface"}
