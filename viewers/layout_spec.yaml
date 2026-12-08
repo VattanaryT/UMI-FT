@@ -24,6 +24,9 @@ viewers:
       - virtual target
       - t265
       - t265 fixed
+      ranges:
+      - id: ep
+      - id: time
       options: []
       captions: []
       axes:
@@ -323,6 +326,8 @@ viewers:
         - tag: div
           id: readout
         buttons: []
+        ranges:
+        - id: slider
         options: []
         captions:
         - wrist D405
@@ -366,6 +371,8 @@ viewers:
       - '1'
       - '6'
       - '64'
+      ranges:
+      - id: time
       options: []
       captions: []
       axes:
@@ -1232,6 +1239,8 @@ viewers:
       - next
       - stroke A
       - stroke B
+      ranges:
+      - id: slider
       options:
       - 0.5x
       - 1x
@@ -1637,6 +1646,8 @@ viewers:
         id: center
       buttons:
       - Play
+      ranges:
+      - id: h
       options:
       - 0.5x
       - 1x
@@ -2007,6 +2018,7 @@ viewers:
       - tag: figure
         id: cmp-path
       buttons: []
+      ranges: []
       options: []
       captions: []
       axes:
@@ -2467,6 +2479,7 @@ viewers:
       - tag: div
         id: c
       buttons: []
+      ranges: []
       options: []
       captions: []
       axes: []
@@ -2509,6 +2522,7 @@ viewers:
       - tag: div
         id: v
       buttons: []
+      ranges: []
       options: []
       captions: []
       axes: []
@@ -2982,6 +2996,8 @@ viewers:
         - next
         - stroke A
         - stroke B
+        ranges:
+        - id: time
         options:
         - 0.5x
         - 1x
@@ -3228,6 +3244,8 @@ viewers:
         - tool normal
         - Run
         - Reload traces
+        ranges:
+        - id: time
         options:
         - open-loop
         - hardware rollout

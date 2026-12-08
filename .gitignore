@@ -4,6 +4,10 @@ output/
 plots/
 # rollout dumps, in the main checkout and every worktree
 runs/
+*.ckpt
+*.zarr/
+*.bag
+*.h5
 offline_hw/out/
 submodules/umi_day*
 

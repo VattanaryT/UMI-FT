@@ -1,8 +1,9 @@
 """Offline layout fingerprints for the layup viewers.
 
 The checked-in spec is the lock. Rebuilding a page or figure and comparing:
-panels, buttons, axes, and widget order are exact. A new trace in an existing
-panel still matches. Renaming, reordering, or retyping a locked trace does not.
+panels, buttons, range inputs, axes, and widget order are exact. A new trace
+in an existing panel still matches. Renaming, reordering, or retyping a locked
+trace does not.
 
 view_smooth_frame is not laid out here. Importing it raises. See its spec entry.
 """
@@ -810,6 +811,7 @@ def html_layout(page: str) -> dict:
         if "id" in attrs or tag == "video":
             panels.append({"tag": tag, "id": attrs.get("id")})
     buttons = [html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", b)).strip()) for b in re.findall(r"<button\b[^>]*>(.*?)</button>", doc, re.S | re.I)]
+    ranges = _html_ranges(doc)
     options = [html.unescape(re.sub(r"\s+", " ", t).strip()) for t in re.findall(r"<option\b[^>]*>(.*?)</option>", doc, re.S | re.I)]
     captions = [html.unescape(re.sub(r"<[^>]+>", "", t).strip()) for t in re.findall(r"<figcaption>(.*?)</figcaption>", doc, re.S | re.I)]
     captions += [html.unescape(t.strip()) for t in re.findall(r"class=[\"']cap[\"'][^>]*>\s*<b>(.*?)</b>", doc, re.S)]
@@ -820,12 +822,23 @@ def html_layout(page: str) -> dict:
     return {
         "panels": panels,
         "buttons": buttons,
+        "ranges": ranges,
         "options": options,
         "captions": captions,
         "axes": _js_axes(script or page),
         "rebinds": _js_rebinds(script),
         "traces": traces,
     }
+
+
+def _html_ranges(doc: str) -> list:
+    ranges = []
+    for match in re.finditer(r"<input\b([^>]*)>", doc, re.I):
+        attrs = dict(re.findall(r"([:\w-]+)\s*=\s*[\"']([^\"']*)[\"']", match.group(1)))
+        if attrs.get("type", "").lower() != "range":
+            continue
+        ranges.append({"id": attrs.get("id")})
+    return ranges
 
 
 def _js_axes(script: str) -> list:
