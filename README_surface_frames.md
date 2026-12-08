@@ -325,20 +325,20 @@ Then open http://127.0.0.1:8766 . The defaults are heading-tilt `.../43448962/ch
 Env: `pyrite`. No CLI args. Hardcoded: checkpoint `.../oct-v35-h4s-r4vt-heading-tilt_sc_e200_bs64_valtopk_43448962/checkpoints/latest.ckpt` (epoch 100), episodes 9 and 28, one query every 4 RGB frames (0.27 s), chunk steps 1, 6, and 64.
 
 ```bash
-python UMIFT_Data/surface_frames_scripts/eval/heading_tilt_panel.py
+python experiments/eval/heading_tilt_panel.py
 ```
 
-Output: `UMIFT_Data/surface_frames_scripts/eval/heading_tilt_43448962_e100_ep9_ep28.html`. The interactive frames and the ψ / tilt / geodesic panel are the `--heading-tilt` bar in section 2.
+Output: `experiments/eval/heading_tilt_43448962_e100_ep9_ep28.html`. The interactive frames and the ψ / tilt / geodesic panel are the `--heading-tilt` bar in section 2.
 
 ### 4. Open-loop metrics, steps 1 / 6 / 64
 
 Env: `pyrite`. No CLI args. Scores val episodes 9, 12, 28, 37, 41 at RGB stride 64, then the mean of the episode means. The four checkpoints are heading-tilt epoch 25, epoch 100 (`latest.ckpt`), epoch 199, and causal-foot job 43390127 `latest.ckpt`.
 
 ```bash
-python UMIFT_Data/surface_frames_scripts/eval/heading_tilt_horizons.py
+python experiments/eval/heading_tilt_horizons.py
 ```
 
-Output: `UMIFT_Data/surface_frames_scripts/eval/heading_tilt_43448962_horizons.json` and `heading_tilt_43448962_horizons.md`. A checkpoint that is not a readable zip is recorded as an error and the other rows are still written.
+Output: `experiments/eval/heading_tilt_43448962_horizons.json` and `heading_tilt_43448962_horizons.md`. A checkpoint that is not a readable zip is recorded as an error and the other rows are still written.
 
 ### 5. Pull one checkpoint from Hyak
 
@@ -381,10 +381,10 @@ ssh vtevy@klone.hyak.uw.edu scontrol update JobId=JOBID NumCPUs=8 MinMemoryNode=
 Env: `pyrite`. No robot. Replays recorded episodes 9, 28, and 41 through `decode_chunk` with the action blend. The checkpoint is the causal-foot job 43390127 `latest.ckpt`.
 
 ```bash
-python UMIFT_Data/surface_frames_scripts/eval/causal_foot_runner_dry_run.py
+python experiments/eval/causal_foot_runner_dry_run.py
 ```
 
-Output: `UMIFT_Data/surface_frames_scripts/eval/causal_foot_runner_dry_run.json`.
+Output: `experiments/eval/causal_foot_runner_dry_run.json`.
 
 ### 8. Tests
 

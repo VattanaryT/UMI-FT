@@ -1926,6 +1926,7 @@ R1REL_LOCAL_CKPT = Path(
 R1REL_LOCAL_NORM = (
     Path(__file__).resolve().parent
     / "assets"
+    / "normalizers"
     / "oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl"
 )
 R1REL_LOCAL_ZARR = Path(

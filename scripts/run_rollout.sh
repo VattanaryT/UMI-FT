@@ -3,6 +3,7 @@
 # Usage: scripts/run_rollout.sh {r4vt|r1rel} [--replay-episode N] [--extrinsics PATH] [--ckpt PATH] [--bench] [--bench-lift M] [--out_dir PATH] [--start-episode N] [--start-index I] [--dry-run]
 set -euo pipefail
 _orig=("$@")
+_HW_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
   echo "usage: scripts/run_rollout.sh {r4vt|r1rel} [--replay-episode N] [--extrinsics PATH] [--ckpt PATH] [--bench] [--bench-lift M] [--out_dir PATH] [--name NAME] [--start-episode N] [--start-index I] [--dry-run]"
@@ -37,7 +38,7 @@ usage() {
   echo "  --foot-hyst          keep the foot face until a new face wins for N steps and is d mm closer."
   echo "                       N is UMIFT_FOOT_HYST_N (default 1), d is UMIFT_FOOT_HYST_D_MM (default 5)."
   echo "                       Off unless this flag or UMIFT_FOOT_FACE_HYST=1 is set."
-  echo "  --spring25           load offline_hw/hwconfig_spring25 (max spring 25 N). Off keeps the 40 N yaml."
+  echo "  --spring25           load experiments/offline_hw/hwconfig_spring25 (max spring 25 N). Off keeps the 40 N yaml."
   echo "  --limited-vt         schedule the step-limited virtual target. Off rebuilds it from the foot."
   echo "  --max-step-mm M      cap each scheduled step at M mm. Default 25. The arm reaches ~30 mm/s."
   echo "  --mold-local         liftos only. robot0_eef_pos uses field_v2_axes. Off keeps fixture xyz."
@@ -61,7 +62,7 @@ usage() {
   echo "                       Off leaves δn unchanged. In the air the bias stays off."
   echo "  --exec-horizon N     execute N action steps, then replan. Off keeps 6."
   echo "  --slow-down N        wall time per action step is N/15 s. Off keeps 2 (0.133 s)."
-  echo "                       N=6 loads offline_hw/hwconfig_spring25_sd6 (24 s history, 20% margin)."
+  echo "                       N=6 loads experiments/offline_hw/hwconfig_spring25_sd6 (24 s history, 20% margin)."
   echo "  --hwconfig-dir PATH  hardware yaml folder. Off keeps spring25 or the shared yaml."
   echo "  --raw-replay-episode N  schedule that episode's recorded TCP. No policy and no mold foot."
   echo "  --raw-press          with --raw-replay-episode, press at -min(|F|, 25 N)/3000 when |F| > 5 N."
@@ -443,14 +444,14 @@ fi
 set -u
 export PYRITE_CHECKPOINT_FOLDERS=/mnt/data/umidata/ft/training_outputs
 export PYRITE_HARDWARE_CONFIG_FOLDERS=/home/boeing/umi_ft_ws/hardware_interfaces/workcell/table_top_manip/config
-_SD6_HW="/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/offline_hw/hwconfig_spring25_sd6"
+_SD6_HW="${_HW_ROOT}/experiments/offline_hw/hwconfig_spring25_sd6"
 if [[ -n "$hwconfig_dir" ]]; then
   [[ -d "$hwconfig_dir" ]] || die "hwconfig dir not found: $hwconfig_dir"
   export PYRITE_HARDWARE_CONFIG_FOLDERS="$hwconfig_dir"
 elif [[ -n "$slow_down" ]] && awk "BEGIN { exit !(${slow_down} == 6) }"; then
   export PYRITE_HARDWARE_CONFIG_FOLDERS="$_SD6_HW"
 elif [[ "$spring25" -eq 1 ]]; then
-  export PYRITE_HARDWARE_CONFIG_FOLDERS="/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/offline_hw/hwconfig_spring25"
+  export PYRITE_HARDWARE_CONFIG_FOLDERS="${_HW_ROOT}/experiments/offline_hw/hwconfig_spring25"
 fi
 echo "hardware config: $PYRITE_HARDWARE_CONFIG_FOLDERS"
 if [[ -n "$slow_down" ]]; then
