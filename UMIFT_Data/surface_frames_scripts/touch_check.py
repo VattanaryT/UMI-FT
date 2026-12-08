@@ -49,8 +49,11 @@ HOVER_M = 0.020
 DESCEND_M = 0.025
 HOVER_SPEED = 0.020
 DESCEND_SPEED = 0.002
-CONTACT_N = 3.0
+# Stop when the change from the hover mean, along the outward normal, exceeds this.
+# ur5e_wrist_ft.yaml FORCE_MODE_UR reads the same getActualTCPForce value.
+STOP_N = 5.0
 ABORT_N = 15.0
+TARE_S = 0.5
 PORT = 8083
 KEYENCE_PY = Path("/home/boeing/keyence_scan_ws/.venv/bin/python")
 
@@ -166,6 +169,10 @@ def _self_check() -> None:
         dtype=np.float64,
     )
     assert len(set(spread_indices(pts, 6).tolist())) == 6
+    normal = np.array([0.0, 0.0, 1.0])
+    assert normal_delta(np.array([0.0, 0.0, 4.9]), np.zeros(3), normal) < STOP_N
+    assert normal_delta(np.array([0.0, 0.0, -5.1]), np.zeros(3), normal) > STOP_N
+    assert normal_delta(np.array([9.0, 0.0, 0.0]), np.zeros(3), normal) < STOP_N
 
 
 def _print_plans(plans: list[dict]) -> None:
@@ -299,10 +306,43 @@ recv.disconnect()
 """
 
 
+def normal_delta(force: np.ndarray, baseline: np.ndarray, normal: np.ndarray) -> float:
+    delta = np.asarray(force, dtype=np.float64).reshape(3) - np.asarray(baseline, dtype=np.float64).reshape(3)
+    axis = _unit(normal)
+    return abs(float(np.dot(delta, axis)))
+
+
+def rtde_busy() -> str | None:
+    """A second client on the controller drops the RTDE connection already there."""
+    listed = subprocess.run(
+        ["ss", "-H", "-tn", "dst", ROBOT_IP],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    for line in listed.stdout.splitlines():
+        if "ESTAB" in line:
+            return line.strip()
+    procs = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True, check=False)
+    for line in procs.stdout.splitlines():
+        if "touch_check.py" in line:
+            continue
+        if any(name in line for name in (
+            "umift_env_runner.py",
+            "manip_server",
+            "torque_backend.py",
+        )):
+            return line.strip()
+    return None
+
+
 class _Arm:
     """RTDE in the keyence interpreter. control=False never constructs a control interface."""
 
     def __init__(self, control: bool):
+        holder = rtde_busy()
+        if holder:
+            raise MoveAbort(f"refusing to start, RTDE is already in use: {holder}")
         if not KEYENCE_PY.is_file():
             raise MoveAbort(f"keyence python missing: {KEYENCE_PY}")
         self._proc = subprocess.Popen(
@@ -325,9 +365,17 @@ class _Arm:
     def pose(self) -> np.ndarray:
         return np.asarray(self.call({"op": "pose"}), dtype=np.float64)
 
-    def force(self) -> float:
-        wrench = np.asarray(self.call({"op": "force"}), dtype=np.float64).reshape(-1)
-        return float(np.linalg.norm(wrench[:3]))
+    def wrench(self) -> np.ndarray:
+        raw = np.asarray(self.call({"op": "force"}), dtype=np.float64).reshape(-1)
+        return raw[:3]
+
+    def mean_wrench(self, seconds: float) -> np.ndarray:
+        samples = []
+        deadline = time.perf_counter() + seconds
+        while time.perf_counter() < deadline:
+            samples.append(self.wrench())
+            time.sleep(0.02)
+        return np.mean(samples, axis=0)
 
     def speed(self) -> float:
         vel = np.asarray(self.call({"op": "speed"}), dtype=np.float64).reshape(-1)
@@ -357,12 +405,31 @@ def show(server, tcp, plans, field_path, T_base_from_fix, stream: bool) -> int:
     print("Dry-run. This process does not move the arm. Ctrl-C closes it.", flush=True)
     if arm is None:
         print("No RTDE connection.", flush=True)
+    samples = []
+    started = time.perf_counter()
+    reported = False
     try:
         while True:
             if arm is not None:
                 pose = arm.pose()
                 tcp.position = tuple(pose[:3].tolist())
                 tcp.wxyz = tuple(rotvec_to_wxyz(pose[3:]).tolist())
+                samples.append(arm.wrench())
+                if not reported and time.perf_counter() - started >= 10.0:
+                    arr = np.vstack(samples)
+                    mag = np.linalg.norm(arr, axis=1)
+                    print(
+                        f"idle 10s pose m {pose[0]:+.4f} {pose[1]:+.4f} {pose[2]:+.4f}  "
+                        f"n {len(arr)}",
+                        flush=True,
+                    )
+                    print(
+                        "idle 10s F std N "
+                        + " ".join(f"{v:.3f}" for v in arr.std(axis=0))
+                        + f"  |F| mean {mag.mean():.3f} std {mag.std():.3f}",
+                        flush=True,
+                    )
+                    reported = True
             time.sleep(0.05)
     except KeyboardInterrupt:
         return 0
@@ -375,7 +442,14 @@ class MoveAbort(RuntimeError):
     pass
 
 
-def move_to(arm: _Arm, pose: np.ndarray, speed: float, stop_n: float | None) -> str:
+def move_to(
+    arm: _Arm,
+    pose: np.ndarray,
+    speed: float,
+    baseline: np.ndarray,
+    stop_n: float | None = None,
+    axis: np.ndarray | None = None,
+) -> str:
     if speed - 1e-9 > max(HOVER_SPEED, DESCEND_SPEED):
         raise MoveAbort(f"speed cap {speed} m/s")
     pose = np.asarray(pose, dtype=np.float64).reshape(6)
@@ -386,11 +460,12 @@ def move_to(arm: _Arm, pose: np.ndarray, speed: float, stop_n: float | None) -> 
     deadline = time.time() + 180.0
     try:
         while time.time() < deadline:
-            force = arm.force()
-            if force > ABORT_N:
+            wrench = arm.wrench()
+            delta = wrench - baseline
+            if float(np.linalg.norm(delta)) > ABORT_N:
                 arm.stop()
-                raise MoveAbort(f"|F| {force:.1f} N")
-            if stop_n is not None and force > stop_n:
+                raise MoveAbort(f"|ΔF| {np.linalg.norm(delta):.1f} N")
+            if axis is not None and stop_n is not None and normal_delta(wrench, baseline, axis) > stop_n:
                 arm.stop()
                 return "force"
             speed_now = arm.speed()
@@ -414,7 +489,7 @@ def fixture_xyz(point_base: np.ndarray, T_fixture_from_base: np.ndarray) -> np.n
     return transform[:3, :3] @ np.asarray(point_base, dtype=np.float64).reshape(3) + transform[:3, 3]
 
 
-def run_touches(plans, vertices, normals, T_fixture_from_base, server, tcp) -> int:
+def run_touches(plans, vertices, normals, T_fixture_from_base, server, tcp, stop_n: float) -> int:
     if not all(plan["in_box"] for plan in plans):
         print("Refusing to move. A hover or a descent end is outside the workspace box.")
         return 1
@@ -427,25 +502,31 @@ def run_touches(plans, vertices, normals, T_fixture_from_base, server, tcp) -> i
     hover_pose = None
     try:
         for plan in plans:
-            force = arm.force()
-            print(f"point {plan['index']}  |F| {force:.2f} N before the move", flush=True)
-            if force > ABORT_N:
-                raise MoveAbort(f"point {plan['index']} |F| is already {force:.1f} N")
-            move_to(arm, plan["hover_pose"], HOVER_SPEED, None)
+            outward = _unit(plan["hover_base"] - plan["end_base"])
+            parked = arm.wrench()
+            move_to(arm, plan["hover_pose"], HOVER_SPEED, parked)
             hover_pose = plan["hover_pose"]
-            reason = move_to(arm, plan["end_pose"], DESCEND_SPEED, CONTACT_N)
+            baseline = arm.mean_wrench(TARE_S)
+            print(
+                f"point {plan['index']}  hover mean N "
+                + " ".join(f"{v:+.2f}" for v in baseline),
+                flush=True,
+            )
+            reason = move_to(
+                arm, plan["end_pose"], DESCEND_SPEED, baseline, stop_n=stop_n, axis=outward,
+            )
             pose = arm.pose()
             tcp.position = tuple(pose[:3].tolist())
             tcp.wxyz = tuple(rotvec_to_wxyz(pose[3:]).tolist())
             err = signed_mm(fixture_xyz(pose[:3], T_fixture_from_base), vertices, normals)
-            force = arm.force()
+            along = normal_delta(arm.wrench(), baseline, outward)
             errors.append(err)
             mark_contact(server, plan["index"], pose[:3], err)
             print(
-                f"point {plan['index']}  normal error {err:+.2f} mm  {reason}  |F| {force:.2f} N",
+                f"point {plan['index']}  normal error {err:+.2f} mm  {reason}  |ΔF·n| {along:.2f} N",
                 flush=True,
             )
-            move_to(arm, hover_pose, HOVER_SPEED, None)
+            move_to(arm, hover_pose, HOVER_SPEED, baseline)
             hover_pose = None
     except MoveAbort as exc:
         print(f"ABORT {exc}", flush=True)
@@ -469,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--run", action="store_true")
     parser.add_argument("--arm", action="store_true", help="Stream the TCP. Dry-run still does not move.")
+    parser.add_argument("--stop-n", type=float, default=STOP_N, help="Stop the descent when |ΔF·n| exceeds this.")
     args = parser.parse_args(argv)
     _self_check()
     if not OCTOBER.is_file():
@@ -480,10 +562,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"field: {FIELD}")
     print(f"extrinsics: {extrinsics.path}")
     _print_plans(plans)
-    server, tcp = open_viewer(plans, FIELD, extrinsics.T_right_base_from_fixture)
-    if args.dry_run:
-        return show(server, tcp, plans, FIELD, extrinsics.T_right_base_from_fixture, args.arm)
-    return run_touches(plans, vertices, normals, extrinsics.T_fixture_from_right_base, server, tcp)
+    try:
+        server, tcp = open_viewer(plans, FIELD, extrinsics.T_right_base_from_fixture)
+        if args.dry_run:
+            return show(server, tcp, plans, FIELD, extrinsics.T_right_base_from_fixture, args.arm)
+        return run_touches(
+            plans, vertices, normals, extrinsics.T_fixture_from_right_base, server, tcp, args.stop_n,
+        )
+    except MoveAbort as exc:
+        print(f"refusing to start: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
