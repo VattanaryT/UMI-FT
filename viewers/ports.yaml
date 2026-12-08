@@ -1,0 +1,35 @@
+# One entry per viewer. Listen calls are unchanged.
+# known_conflicts is the allow-list of ports that more than one viewer still claims.
+viewers:
+  view_oct: 8765
+  view_smooth_frame: 8767
+  view_oct_episode: null
+  view_openloop: 8766
+  plot_open_loop_vs_expert_3d: 8000
+  mold_aware_open_loop_overlay_3d: null
+  scanner_fixb_posttrain_eval: null
+  fixb_r4_deltaR_viz: null
+  fixb_pretrain_scrubber: null
+  view_rollout: [8810, 8811, 8812]
+  view_r1rel_today: null
+  plot_inference_episode: null
+  plot_rollout_quick: null
+  serve_8812_lift_deploy: 8812
+  rollout_view: 8810
+  robot_viz: 8810
+  scene_view: 8811
+  scene_view_abc: 8812
+  playback: null
+  mold_calib_viser: 8081
+  mold_calib_manual_view: 8081
+  mold_calib_icp_view: 8082
+
+known_conflicts:
+  - port: 8810
+    viewers: [view_rollout, rollout_view, robot_viz]
+  - port: 8811
+    viewers: [view_rollout, scene_view]
+  - port: 8812
+    viewers: [view_rollout, serve_8812_lift_deploy, scene_view_abc]
+  - port: 8081
+    viewers: [mold_calib_viser, mold_calib_manual_view]
