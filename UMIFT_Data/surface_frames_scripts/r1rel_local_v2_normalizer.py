@@ -74,7 +74,12 @@ def _span(values: np.ndarray) -> float:
 
 
 def main() -> int:
-    dt_s = _rgb_dt(ZARR)
+    import sys
+
+    zarr_path = sys.argv[1] if len(sys.argv) > 1 else ZARR
+    long_dt = sys.argv[2] if len(sys.argv) > 2 else LONG_DT
+    stem = sys.argv[3] if len(sys.argv) > 3 else STEM
+    dt_s = _rgb_dt(zarr_path)
     print(f"[dt] rgb median {dt_s * 1e3:.2f} ms  window {LATERAL_WINDOW_S:.1f} s", flush=True)
     with initialize_config_dir(version_base=None, config_dir=str(TRAIN_CFG)):
         cfg = compose(
@@ -90,13 +95,13 @@ def main() -> int:
         raise RuntimeError("expected action horizon 64")
     ds = UmiFTDatasetR1RelLocal(
         shape_meta=task["shape_meta"],
-        dataset_path=ZARR,
+        dataset_path=zarr_path,
         action_normalizer_path=str(PLACEHOLDER),
         action_normalizer_sha256=PLACEHOLDER_SHA,
         action_normalizer_role="r1rel",
-        long_dt_mask_path=LONG_DT,
+        long_dt_mask_path=long_dt,
         exclude_episodes=[],
-        exclusion_stats_path=str(Path(ZARR).parent / "fit_exclusion_stats.json"),
+        exclusion_stats_path=str(Path(zarr_path).parent / "fit_exclusion_stats.json"),
         pose_jump_flag_path=None,
         sparse_query_frequency_down_sample_steps=2,
         action_padding=True,
@@ -151,7 +156,7 @@ def main() -> int:
     )
     blob = pickle.dumps(saved)
     digest = hashlib.sha256(blob).hexdigest()
-    final = ASSETS / f"{STEM}_{digest[:12]}.pkl"
+    final = ASSETS / f"{stem}_{digest[:12]}.pkl"
     if final.exists():
         raise RuntimeError(f"refusing to overwrite {final}")
     if final.name.startswith("oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974"):

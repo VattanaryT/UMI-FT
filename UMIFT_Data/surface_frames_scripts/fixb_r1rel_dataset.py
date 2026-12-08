@@ -57,6 +57,7 @@ class UmiFTDatasetR1RelFiltered(UmiFTDatasetOctNorm):
             self._exclude,
             self._long_dt_mask_path,
             tag="r1rel-exclude",
+            max_episode=getattr(self, "_max_episode", 49),
         )
         stats["split"] = split
         if self._exclusion_stats_path:

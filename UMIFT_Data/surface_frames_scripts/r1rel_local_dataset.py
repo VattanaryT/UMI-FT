@@ -78,6 +78,8 @@ class UmiFTDatasetR1RelLocal(UmiFTDatasetR1RelFiltered):
         self.lateral_offset_prob = float(lateral_offset_prob)
         self._aug_seed = 42
         self._rng = None
+        # October r1rel stops at episode 49. v4 continues past that.
+        self._max_episode = 10**6
         super().__init__(shape_meta=shape_meta, dataset_path=dataset_path, **kwargs)
         root = zarr.open(dataset_path, "r")
         self._carry = {}

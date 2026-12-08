@@ -16,13 +16,12 @@ from fixb_labels import pose7_to_Rp
 from heading_tilt import geodesic_deg
 from r1rel_local import SIGN_MOTION_M, _packer_field_frames
 
-OLD = (
-    "/mnt/data/umidata/ft/mold_aware_datasets/"
-    "stringer_v3.5_fixb_odom_corr/r1rel_local/acp_replay_buffer.zarr"
+SRC = (
+    "/mnt/data/umidata/ft/datasets/stringer_v4/acp_replay_buffer.zarr"
 )
 NEW = (
     "/mnt/data/umidata/ft/mold_aware_datasets/"
-    "stringer_v3.5_fixb_odom_corr/r1rel_local_v2_anchor/acp_replay_buffer.zarr"
+    "stringer_v4_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr"
 )
 
 
@@ -71,47 +70,47 @@ def _t2_std(follow, position, times, rgb) -> float:
 
 
 def main() -> int:
-    old = zarr.open(OLD, "r")["data"]
+    import os
+
+    import r1rel_local
+
+    os.environ["UMIFT_MOLD_FIELD"] = (
+        "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz"
+    )
+    r1rel_local._field = None
+    r1rel_local._smooth_table = None
+    src = zarr.open(SRC, "r")["data"]
     new = zarr.open(NEW, "r")["data"]
-    names = sorted(old.keys(), key=lambda name: int(name.split("_")[-1]))
+    names = sorted(new.keys(), key=lambda name: int(name.split("_")[-1]))
     mask = get_val_mask(len(names), 0.1, seed=42)
-    print(f"val episodes {int(mask.sum())} / {len(names)}")
+    held_ids = [name for name, held in zip(names, mask) if held]
+    print(f"val episodes {held_ids}")
     rows = []
-    for name, held in zip(names, mask):
-        if not held:
-            continue
-        a = old[name]
+    for name in held_ids:
+        a = src[name]
         b = new[name]
         stiff = float(np.max(np.abs(np.asarray(a["stiffness_0"]) - np.asarray(b["stiffness_0"]))))
-        _r, position = pose7_to_Rp(np.asarray(a["ts_pose_fb_0"]))
-        times = np.asarray(a["robot_time_stamps_0"]).reshape(-1)
-        rgb = np.asarray(a["rgb_time_stamps_0"]).reshape(-1)
+        _r, position = pose7_to_Rp(np.asarray(b["ts_pose_fb_0"]))
+        times = np.asarray(b["robot_time_stamps_0"]).reshape(-1)
+        rgb = np.asarray(b["rgb_time_stamps_0"]).reshape(-1)
         _frames, feet = _packer_field_frames(position, times, rgb)
-        old_f = np.asarray(a["mold_R_follow_0"], dtype=np.float64)
-        new_f = np.asarray(b["mold_R_follow_0"], dtype=np.float64)
-        step = geodesic_deg(new_f[:-1], new_f[1:])
-        gap = geodesic_deg(old_f, new_f)
+        follow = np.asarray(b["mold_R_follow_0"], dtype=np.float64)
+        step = geodesic_deg(follow[:-1], follow[1:])
         rows.append(
             (
                 name,
                 stiff,
-                float(np.median(gap)),
                 float(np.percentile(step, 95)),
-                _consecutive_agree(new_f, feet),
-                _decision_agree(new_f, feet),
-                _consecutive_agree(old_f, feet),
-                _decision_agree(old_f, feet),
-                _t2_std(new_f, position, times, rgb),
-                _t2_std(old_f, position, times, rgb),
+                _consecutive_agree(follow, feet),
+                _decision_agree(follow, feet),
+                _t2_std(follow, position, times, rgb),
             )
         )
         print(
-            f"{name} stiff {stiff:.3g}  follow_gap_med {rows[-1][2]:.2f} deg  "
-            f"v2_step_p95 {rows[-1][3]:.2f} deg  "
-            f"consec v2 {rows[-1][4][0]:.3f} n={rows[-1][4][1]}  "
-            f"decision v2 {rows[-1][5][0]:.3f} n={rows[-1][5][1]}  "
-            f"consec old {rows[-1][6][0]:.3f}  decision old {rows[-1][7][0]:.3f}  "
-            f"t2_std v2 {rows[-1][8]*1e3:.1f} mm old {rows[-1][9]*1e3:.1f} mm",
+            f"{name} stiff {stiff:.3g}  step_p95 {rows[-1][2]:.2f} deg  "
+            f"consec {rows[-1][3][0]:.3f} n={rows[-1][3][1]}  "
+            f"decision {rows[-1][4][0]:.3f} n={rows[-1][4][1]}  "
+            f"t2_std {rows[-1][5]*1e3:.1f} mm",
             flush=True,
         )
     stiff = max(row[1] for row in rows)

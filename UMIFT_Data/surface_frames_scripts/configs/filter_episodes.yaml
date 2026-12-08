@@ -1,0 +1,8 @@
+# Rules for the training mask. Samples are robot-rate.
+# A whole-episode hit flags every robot index. The other rules flag samples.
+dt_gap_s: 0.1
+contact_force_n: 5.0
+far_m: 0.1
+pose_jump_m: 0.05
+neg_force_frac: 0.30
+signed_median_mm: 8.0

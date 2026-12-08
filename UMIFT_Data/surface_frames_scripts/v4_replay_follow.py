@@ -26,6 +26,8 @@ os.environ["UMIFT_V4_FIELD"] = "1"
 os.environ["UMIFT_V4_FIELD_NPZ"] = (
     "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz"
 )
+# Hardcoded orange extrinsics (2026-11-16). This is not the launch mold.
+# The v2 launch stays on the October yaml until the mold placement is confirmed.
 os.environ["UMIFT_WORKCELL_EXTRINSICS"] = str(
     ROOT / "PyriteConfig/tasks/umift/layup_workcell_extrinsics_20261116_orange.yaml"
 )
