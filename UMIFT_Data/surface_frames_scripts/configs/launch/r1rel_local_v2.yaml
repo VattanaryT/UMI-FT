@@ -1,4 +1,5 @@
-# v2 inference. Null follow rate is the smooth field and the t1 sign rule.
+# v2 inference on the v4 field. Null follow rate is the anchor sign rule.
 extends: base.yaml
-checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2/latest.ckpt
+mold: training_stringer_v4
+checkpoint: /mnt/data/umidata/ft/vtevy/training_outputs/r1rel_local_v2/latest.ckpt
 follow_omega_deg_s: null

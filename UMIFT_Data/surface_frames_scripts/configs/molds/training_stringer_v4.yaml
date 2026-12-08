@@ -1,0 +1,8 @@
+# Training mold for r1rel_local v2. Same surface as training_stringer.yaml.
+# The field frame is the October fixture frame. Do not run the robot on this
+# file if the mold is no longer at that placement.
+name: training_stringer_v4
+field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_smooth_frames.npz
+extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+scan_ply: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_mold_fixture.ply

@@ -14,6 +14,13 @@
 
 # sbatch retrain_v2_klone.sbatch configs/train/r1rel_local_v2.yaml
 # The yaml is the only argument. Horizons match the r1rel_local h4s recipe.
+# transfer, rsync from geodude before sbatch (this script does not copy them):
+#   dataset_zarr
+#   long_dt   -> dirname(dirname(dataset_zarr))/shared/$(basename long_dt)
+#     stringer_v4_fixb/shared/episode_filter_v4.npz
+#     stringer_v4_fixb/shared/long_dt_gt_100ms_v4.npz is the empty dt-only mask
+#   assets/<normalizer> is inside the git archive
+#   shared/fixb_field.npz and fixb_smooth_frames.npz are inference, not this job
 
 set -euo pipefail
 
@@ -51,6 +58,7 @@ RUN_NAME=$(get run_name)
 test -f "${SIF}"
 test -d "${CODE}"
 test -d "${ZARR}"
+test -f "${LONG_DT}"
 test -f "${CODE}/UMIFT_Data/surface_frames_scripts/assets/${NORM}"
 mkdir -p "${CKPT}" /gscratch/scrubbed/vtevy/logs/fixb
 
