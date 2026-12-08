@@ -10,7 +10,7 @@ name: V4-R1REL-LOCAL-V2
 dataset_path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
 
 dataset:
-  action_normalizer_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/assets/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+  action_normalizer_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
   action_normalizer_sha256: 3b4a0a0fe7468c1e63171dd59b865fb675366613c80c062747944cb68d3cf667
   lateral_offset_m: 0.01
   lateral_offset_prob: 0.0

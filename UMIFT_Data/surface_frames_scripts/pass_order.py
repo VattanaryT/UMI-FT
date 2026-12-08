@@ -34,7 +34,7 @@ FIELD = ZARR.parents[1] / "shared/fixb_field.npz"
 CKPT = Path("/mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r4vt_field_v2n/latest.ckpt")
 HELD = (9, 12, 28, 37, 41)
 EXCLUDED = (35, 44)
-OUT = Path(__file__).resolve().parent / "eval/v2n_pass"
+OUT = Path(__file__).resolve().parents[2] / "experiments/eval/v2n_pass"
 MIN_PASS = 0.05
 AIR = 0.015
 

@@ -45,7 +45,7 @@ FIELD = ZARR.parents[1] / "shared/fixb_field.npz"
 CKPT = Path("/mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r4vt_field_v2n/latest.ckpt")
 PLOT_EPS = (9, 12, 28, 37, 41)
 WINDOW = 0.5
-OUT = Path(__file__).resolve().parent / "eval/v2n_lift_dn"
+OUT = Path(__file__).resolve().parents[2] / "experiments/eval/v2n_lift_dn"
 
 
 class Capture(UmiFTDatasetFieldV2):

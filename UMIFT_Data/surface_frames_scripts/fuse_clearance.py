@@ -16,7 +16,7 @@ FIRM_N = 8.0
 FIRM_S = 0.1
 HOLD_S = 1.0
 C_ON_MM = (1.0, 2.0)
-OUT = Path(__file__).resolve().parent / "eval/fuse_clearance"
+OUT = Path(__file__).resolve().parents[2] / "experiments/eval/fuse_clearance"
 ZARR = Path(
     "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/"
     "r4vt_field_v2n/acp_replay_buffer.zarr"

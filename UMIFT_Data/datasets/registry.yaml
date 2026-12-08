@@ -43,7 +43,7 @@ datasets:
     field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
     extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
-    normalizer: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/assets/oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl
+    normalizer: UMIFT_Data/surface_frames_scripts/assets/normalizers/oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl
     normalizer_sha: 5dc6c30009740ccab95f9a6c72920adb96f03ec42cadb4d7e3ec8f61e480fec7
     long_dt: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/long_dt_gt_100ms.npz
     long_dt_sha: 6639475fbc3fe816a730abc28249f6a54b8711cc241548dd205f3beb12efd20f
@@ -62,7 +62,7 @@ datasets:
     smooth_frames_sha: b0758960ee4f831dc9e57fb2fa3c5bfcf24259de26ce0a88af586f17ab6f1879
     extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
-    normalizer: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/assets/oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl
+    normalizer: UMIFT_Data/surface_frames_scripts/assets/normalizers/oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl
     normalizer_sha: 68f2db3362a2ee382ca519aae8bc55d552aedbee544a4ee12068660f0ae1e5a7
     long_dt: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/long_dt_gt_100ms.npz
     long_dt_sha: 6639475fbc3fe816a730abc28249f6a54b8711cc241548dd205f3beb12efd20f
@@ -151,7 +151,7 @@ datasets:
     smooth_frames_sha: c1aacb7b935a102333e76c0bf4e156947e3cbe34dcc92aef260c667cff915da6
     extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
-    normalizer: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/assets/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+    normalizer: UMIFT_Data/surface_frames_scripts/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
     normalizer_sha: 3b4a0a0fe7468c1e63171dd59b865fb675366613c80c062747944cb68d3cf667
     long_dt: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/long_dt_gt_100ms_v4.npz
     long_dt_sha: f06d9cadab2db9d23b01bbce70a888a3b9757ef01b61a7b7ecf5b7ab0001c0ee

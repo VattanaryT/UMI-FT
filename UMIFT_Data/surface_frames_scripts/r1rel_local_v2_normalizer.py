@@ -30,7 +30,7 @@ from r1rel_local_dataset import UmiFTDatasetR1RelLocal
 ROOT = Path(__file__).resolve().parents[2]
 TRAIN_CFG = ROOT / "PyriteML" / "diffusion_policy" / "config"
 SCRIPTS_CFG = Path(__file__).resolve().parent / "config"
-ASSETS = Path(__file__).resolve().parent / "assets"
+ASSETS = Path(__file__).resolve().parent / "assets" / "normalizers"
 ZARR = (
     "/mnt/data/umidata/ft/mold_aware_datasets/"
     "stringer_v3.5_fixb_odom_corr/r1rel_local_v2_anchor/acp_replay_buffer.zarr"

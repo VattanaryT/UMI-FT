@@ -14,7 +14,7 @@ ROOT = Path("/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames")
 SCRIPTS = ROOT / "UMIFT_Data/surface_frames_scripts"
 HELD = Path(
     "/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/"
-    "UMIFT_Data/surface_frames_scripts/eval/thin_heldout"
+    "experiments/eval/thin_heldout"
 )
 sys.path[:0] = [str(SCRIPTS), str(HELD), str(HELD.parent), str(ROOT / "PyriteML"), str(ROOT)]
 

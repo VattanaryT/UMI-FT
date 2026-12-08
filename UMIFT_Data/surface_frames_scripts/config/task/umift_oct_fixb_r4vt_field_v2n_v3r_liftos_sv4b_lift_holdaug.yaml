@@ -12,7 +12,7 @@ dataset:
   _target_: sv4b_lift_holdaug_dataset.UmiFTDatasetSv4bLiftHoldAug
   hold_start_prob: 0.15
   hold_start_seed: 0
-  action_normalizer_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hold_start_aug/UMIFT_Data/surface_frames_scripts/assets/oct_v35_h4s_r4vt_action_normalizer_minmax_field_v2n_v3r_liftos_sv4b.pkl
-  lift_index_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hold_start_aug/UMIFT_Data/surface_frames_scripts/assets/lift_isolated_ends_sv4b.npz
-  extra_lift_index_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hold_start_aug/UMIFT_Data/surface_frames_scripts/assets/lift_isolated_ends.npz
+  action_normalizer_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hold_start_aug/UMIFT_Data/surface_frames_scripts/assets/normalizers/oct_v35_h4s_r4vt_action_normalizer_minmax_field_v2n_v3r_liftos_sv4b.pkl
+  lift_index_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hold_start_aug/UMIFT_Data/surface_frames_scripts/assets/indexes/lift_isolated_ends_sv4b.npz
+  extra_lift_index_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hold_start_aug/UMIFT_Data/surface_frames_scripts/assets/indexes/lift_isolated_ends.npz
   exclusion_stats_path: null

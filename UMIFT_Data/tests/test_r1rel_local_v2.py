@@ -207,7 +207,7 @@ def test_augmented_sample_matches_in_the_carry_world_frame():
     raw_in = torch.from_numpy(eef.astype(np.float32))
     aug_in = torch.from_numpy(shifted.astype(np.float32))
     assert not torch.allclose(raw_in, aug_in)
-    pkl = SCRIPTS / "assets" / "oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl"
+    pkl = SCRIPTS / "assets" / "normalizers" / "oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl"
     normalizer = pickle.load(pkl.open("rb"))
     assert not torch.allclose(
         normalizer["robot0_eef_pos"].normalize(raw_in),

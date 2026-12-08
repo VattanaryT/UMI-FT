@@ -34,9 +34,10 @@ OUT = ROOT / "r4vt_heading_tilt_carry"
 NORM = (
     Path(__file__).resolve().parent
     / "assets"
+    / "normalizers"
     / "oct_v35_h4s_r4vt_action_normalizer_minmax_heading_tilt_carry.pkl"
 )
-STAMP = NORM.with_suffix(".json")
+STAMP = NORM.parents[1] / "indexes" / (NORM.stem + ".json")
 LIMIT = 45.0
 
 

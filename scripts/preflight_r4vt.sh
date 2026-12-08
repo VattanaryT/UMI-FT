@@ -6,7 +6,7 @@ set -euo pipefail
 SHA_EXPECT="ce85fae23a90d3d7fc29d2bc357693b17254fbadea1af716ba2f10af9be394af"
 ORI_PREFIX="fa220db41eca8ac3"
 ORI="/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/r4vt_field_v2_k3000/frames_pca_r020.npz"
-SD6_HW="/home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/offline_hw/hwconfig_spring25_sd6"
+SD6_HW="$(cd "$(dirname "$0")/.." && pwd)/experiments/offline_hw/hwconfig_spring25_sd6"
 
 fail() {
   echo "preflight FAIL: $*" >&2

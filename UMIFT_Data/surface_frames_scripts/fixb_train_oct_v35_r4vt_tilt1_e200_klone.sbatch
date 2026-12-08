@@ -50,7 +50,7 @@ test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/fixb_tilt1_dataset.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/tilt1.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/heading_tilt.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/config/task/umift_oct_fixb_r4vt_tilt1.yaml"
-test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/${NORM_FILE}"
+test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/normalizers/${NORM_FILE}"
 test -d "${DATA_ROOT}/r4vt_causal_foot/acp_replay_buffer.zarr"
 test -f "${DATA_ROOT}/shared/fixb_field.npz"
 test -f "${DATA_ROOT}/shared/fixb_smooth_frames.npz"
@@ -89,7 +89,7 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     "hydra.searchpath=[file://${SCRIPTS}/config]" \
     task=umift_oct_fixb_r4vt_tilt1 \
     task.dataset_path=/data/r4vt_causal_foot/acp_replay_buffer.zarr \
-    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/${NORM_FILE}" \
+    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/normalizers/${NORM_FILE}" \
     task.dataset.action_normalizer_sha256="${NORM_SHA}" \
     task.dataset.reduced_r4=false \
     task.dataset.mask_delta_R_after_field_jumps=false \

@@ -31,8 +31,8 @@ FIELD = ROOT / "shared" / "fixb_field.npz"
 ASSETS = Path(__file__).resolve().parent / "assets"
 PARENT = ASSETS / "oct_v35_h4s_r4vt_action_normalizer_minmax_heading_tilt_swing_sc.pkl"
 PARENT_SHA = "e93b87561e762c2d7f1549a883eb18d45e6d50d929df463c43fce4817444e2f5"
-OUT = ASSETS / "oct_v35_h4s_r4vt_action_normalizer_minmax_heading_tilt_swing_sc_robust_ab.pkl"
-STAMP = OUT.with_suffix(".json")
+OUT = ASSETS / "normalizers" / "oct_v35_h4s_r4vt_action_normalizer_minmax_heading_tilt_swing_sc_robust_ab.pkl"
+STAMP = ASSETS / "indexes" / "oct_v35_h4s_r4vt_action_normalizer_minmax_heading_tilt_swing_sc_robust_ab.json"
 EPISODES = (0, 9, 31)
 KEPT = 34112
 

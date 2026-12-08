@@ -32,7 +32,7 @@ test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/fixb_r4vt_dataset.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/field_v2_dataset.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/field_v3r_dataset.py"
 test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/config/task/umift_oct_fixb_r4vt_field_v3r.yaml"
-test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/${NORM_FILE}"
+test -f "${UMIFT_HOST}/UMIFT_Data/surface_frames_scripts/assets/normalizers/${NORM_FILE}"
 test -d "${DATA_ROOT}/r4vt_field_v3r/acp_replay_buffer.zarr"
 test -f "${DATA_ROOT}/shared/long_dt_gt_100ms.npz"
 
@@ -68,7 +68,7 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     "hydra.searchpath=[file://${SCRIPTS}/config]" \
     task=umift_oct_fixb_r4vt_field_v3r \
     task.dataset_path=/data/r4vt_field_v3r/acp_replay_buffer.zarr \
-    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/${NORM_FILE}" \
+    "task.dataset.action_normalizer_path=${SCRIPTS}/assets/normalizers/${NORM_FILE}" \
     task.dataset.action_normalizer_sha256="${NORM_SHA}" \
     task.dataset.reduced_r4=true \
     task.dataset.long_dt_mask_path=/data/shared/long_dt_gt_100ms.npz \

@@ -183,6 +183,7 @@ def main() -> None:
     out = (
         Path(__file__).resolve().parent
         / "assets"
+        / "normalizers"
         / "oct_v35_h4s_r4vt_action_normalizer_minmax_tilt1.pkl"
     )
     rows = kept_rows()
