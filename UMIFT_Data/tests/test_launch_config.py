@@ -81,6 +81,25 @@ def test_thin_mold_null_field_raises(tmp_path):
         launch.resolve(path)
 
 
+def test_log_dir_defaults_under_vtevy_rollouts(tmp_path):
+    cfg = launch.resolve(DEC01)
+    assert cfg["log_dir"] == "/mnt/data/umidata/ft/vtevy/rollouts/r1rel_local_dec01"
+    saved = dict(os.environ)
+    try:
+        launch.apply(cfg)
+        assert os.environ["PYRITE_CONTROL_LOG_FOLDERS"] == cfg["log_dir"]
+        assert os.environ["UMIFT_RUN_DIR"] == cfg["log_dir"]
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    path = tmp_path / "named.yaml"
+    path.write_text(
+        "extends: " + str(SCRIPTS / "configs" / "launch" / "base.yaml") + "\n"
+        "log_dir: /tmp/umift-log-test\n"
+    )
+    assert launch.resolve(path)["log_dir"] == "/tmp/umift-log-test"
+
+
 def test_dec01_values_and_field():
     cfg = launch.resolve(DEC01)
     assert cfg["field"] == TRAIN_FIELD
