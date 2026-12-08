@@ -212,6 +212,8 @@ class TrainDiffusionUnetImageWorkspace(BaseWorkspace):
         ema: EMAModel = None
         if cfg.training.use_ema:
             ema = hydra.utils.instantiate(cfg.ema, model=self.ema_model)
+            # Step 0 uses decay 0 and would copy the live weights over the restored average.
+            ema.optimization_step = self.global_step
 
         # # configure env
         # env_runner: BaseImageRunner

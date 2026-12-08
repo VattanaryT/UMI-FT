@@ -62,7 +62,9 @@ test -f "${LONG_DT}"
 test -f "${CODE}/UMIFT_Data/surface_frames_scripts/assets/${NORM}"
 mkdir -p "${CKPT}" /gscratch/scrubbed/vtevy/logs/fixb
 
-RUN_TITLE="${RUN_NAME}_${SLURM_JOB_ID}"
+# Same directory on a resubmit of this commit, so latest.ckpt and wandb resume.
+# A new commit is a new directory.
+RUN_TITLE="${RUN_NAME}_${COMMIT:0:7}"
 SCRIPTS="/opt/umift/UMIFT_Data/surface_frames_scripts"
 
 module load apptainer
