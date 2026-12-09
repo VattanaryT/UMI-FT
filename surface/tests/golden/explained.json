@@ -56,6 +56,13 @@
   "smooth_frame": {
     "_skip": "not merged"
   },
+  "runner_causal_foot_17d898a": {
+    "batch_umift_oct_fixb_r4vt_field_v2n_v3r_liftos_error": "The lift index now loads from surface/datasets/assets/indexes. The batch is in lift_indexes.npz.",
+    "batch_umift_oct_fixb_r4vt_field_v2n_v3r_liftos_h24_error": "The lift index now loads from surface/datasets/assets/indexes. The batch is in lift_indexes.npz.",
+    "batch_umift_oct_fixb_r4vt_field_v2n_v3r_liftos_sv4b_error": "The lift index now loads from surface/datasets/assets/indexes. The batch is in lift_indexes.npz.",
+    "batch_umift_oct_fixb_r4vt_field_v2n_v3r_liftos_sv4b_lift_error": "The lift index now loads from surface/datasets/assets/indexes. The batch is in lift_indexes.npz.",
+    "batch_umift_oct_fixb_r4vt_field_v2n_v3r_liftos_sv4b_lift_holdaug_error": "The lift index now loads from surface/datasets/assets/indexes. The batch is in lift_indexes.npz."
+  },
   "sim_harness": {
     "dec_ep0_raw_xs": "CausalFoot replaced the v_par slide for a field that has the smooth sidecar. The 20 mm lead remains the no-sidecar fallback.",
     "dec_ep0_raw_xd": "CausalFoot replaced the v_par slide for a field that has the smooth sidecar. The 20 mm lead remains the no-sidecar fallback.",

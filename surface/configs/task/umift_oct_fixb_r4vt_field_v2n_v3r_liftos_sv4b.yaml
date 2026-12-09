@@ -13,7 +13,7 @@ sparse_action_horizon: 64
 dataset:
   action_normalizer_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/UMIFT_Data/surface_frames_scripts/assets/normalizers/oct_v35_h4s_r4vt_action_normalizer_minmax_field_v2n_v3r_liftos_sv4b.pkl
   action_normalizer_sha256: 250297835d3330172a58a1a78de4aeda9da0247ec57470b3c323a0591b3ca70d
-  lift_index_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/UMIFT_Data/surface_frames_scripts/assets/indexes/lift_isolated_ends_sv4b.npz
+  lift_index_path: surface/datasets/assets/indexes/lift_isolated_ends_sv4b.npz
   lift_batch_fraction: 0.15
   exclude_episodes: [7, 14, 30]
   max_episode: 56
