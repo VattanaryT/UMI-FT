@@ -10,8 +10,8 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from PyriteEnvSuites.env_runners.frame_rate_watch import FrameRateWatch
-from PyriteEnvSuites.env_runners.term_color import print_red
+from surface.backends.hardware.frame_rate_watch import FrameRateWatch
+from surface.backends.hardware.term_color import print_red
 
 DEFAULT_ORBBEC_V4L = (
     "/dev/v4l/by-id/usb-Orbbec_Orbbec_Femto_Bolt_3D_Camera_CL8K14100WH-video-index0"

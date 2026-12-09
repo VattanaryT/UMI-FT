@@ -24,6 +24,6 @@ conda activate pyrite || exit 1
 # the worktree it is committing in.
 export UMIFT_ROOT="$root"
 ws=$(cd "$root/../.." && pwd)
-export PYTHONPATH="$root:$root/PyriteML:$root/PyriteML/multimodal_representation/multimodal:$root/PyriteUtility:$root/PyriteConfig:$root/PyriteEnvSuites:$root/UMIFT_Data:$root/UMIFT_Data/surface_frames_scripts:$ws"
+export PYTHONPATH="$root:$root/PyriteML:$root/PyriteML/multimodal_representation/multimodal:$root/PyriteUtility:$root/PyriteConfig:$root/PyriteEnvSuites:$root/UMIFT_Data:$ws"
 
 exec pytest -m "not slow" -q --tb=line --continue-on-collection-errors

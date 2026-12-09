@@ -10,8 +10,8 @@ import sys
 import hydra
 from omegaconf import OmegaConf
 
-from diffusion_policy.common.drop_depth_inputs import apply_drop_depth_inputs
-from diffusion_policy.common.drop_rgb_inputs import apply_drop_rgb_inputs
+from surface.policy.drop_depth_inputs import apply_drop_depth_inputs
+from surface.policy.drop_rgb_inputs import apply_drop_rgb_inputs
 from diffusion_policy.common.drop_scan_inputs import apply_drop_scan_inputs
 from diffusion_policy.workspace.base_workspace import BaseWorkspace
 

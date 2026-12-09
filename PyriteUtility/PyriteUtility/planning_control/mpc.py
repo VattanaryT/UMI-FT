@@ -265,7 +265,7 @@ class ModelPredictiveController:
             SE3_fixture_from_world=self.SE3_fixture_from_world,
         )
         if "robot0_eef_pos" in obs_policy:
-            from mold_aware_runtime import apply_mold_local_pos
+            from surface.backends.hardware.mold_aware_runtime import apply_mold_local_pos
 
             obs_policy = apply_mold_local_pos(obs_policy)
         return obs_policy, se3_w_base
@@ -311,7 +311,7 @@ class ModelPredictiveController:
                 raw_action.shape[-1] == 10
                 and "robot0_mold_geom" in self.shape_meta.get("obs", {})
             ):
-                from mold_aware_runtime import expand_r4_action
+                from surface.backends.hardware.mold_aware_runtime import expand_r4_action
 
                 raw_action = expand_r4_action(raw_action)
             self.last_raw_action = raw_action

@@ -1,0 +1,185 @@
+outputs_root: /mnt/data/umidata/ft/vtevy
+owner: vtevy
+existing:
+  - name: stringer_v3.5
+    path: /mnt/data/umidata/ft/datasets/stringer_v3.5
+  - name: stringer_v3.5_fixb_odom_corr
+    path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr
+  - name: stringer_v4_fixb
+    path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb
+  - name: oct_v35_h4s_r1rel_local
+    path: /mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r1rel_local
+  - name: r1rel_local_v2
+    path: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2
+  - name: blue_stringer_20261124
+    path: /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124
+  - name: scan_20261011_161311
+    path: /mnt/data/boeing/scans/scan_20261011_161311/merged.ply
+
+# One row per dataset the r1rel_local v2 work touches.
+# A sha is checked only when the path is a file. Zarr paths are directories.
+# v4_replay_follow.py hardcodes layup_workcell_extrinsics_20261116_orange.yaml.
+# The v2 launch extrinsics stay on the October yaml until the mold placement is confirmed.
+datasets:
+  - name: stringer_v3.5
+    version: v3.5
+    path: /mnt/data/umidata/ft/datasets/stringer_v3.5/acp_replay_buffer.zarr
+    episodes: 68
+    source_sessions: not stored in episode attrs
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
+    field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
+    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    normalizer:
+    label_recipe: ACP stiffness 3000/200/2/8, pose_source tag_fixture_tcp, T265 lever y=-0.157
+    built_by: unknown
+
+  - name: r1rel_local
+    version: v3.5
+    path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/r1rel_local/acp_replay_buffer.zarr
+    episodes: 50
+    source_sessions: 50 of the 68 stringer_v3.5 episodes (october_episodes_only)
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
+    field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
+    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    normalizer: surface/datasets/assets/normalizers/oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl
+    normalizer_sha: 5dc6c30009740ccab95f9a6c72920adb96f03ec42cadb4d7e3ec8f61e480fec7
+    long_dt: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/long_dt_gt_100ms.npz
+    long_dt_sha: 6639475fbc3fe816a730abc28249f6a54b8711cc241548dd205f3beb12efd20f
+    label_recipe: ACP labels unchanged, carry frame from 180 deg/s follow on the raw field
+    built_by: unknown
+
+  - name: r1rel_local_v2_anchor
+    version: v3.5
+    status: superseded
+    path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+    episodes: 50
+    source_sessions: same 50 as r1rel_local
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
+    field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
+    smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_smooth_frames.npz
+    smooth_frames_sha: b0758960ee4f831dc9e57fb2fa3c5bfcf24259de26ce0a88af586f17ab6f1879
+    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    normalizer: surface/datasets/assets/normalizers/oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl
+    normalizer_sha: 68f2db3362a2ee382ca519aae8bc55d552aedbee544a4ee12068660f0ae1e5a7
+    long_dt: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/long_dt_gt_100ms.npz
+    long_dt_sha: 6639475fbc3fe816a730abc28249f6a54b8711cc241548dd205f3beb12efd20f
+    label_recipe: anchor sign rule on the smooth sidecar, ACP stiffness hardlinked, carry frame
+    built_by: 176a75d6d90d2abd29321d3958d1acda914a705f
+
+  - name: stringer_v4
+    existing: true
+    version: v4
+    path: /mnt/data/umidata/ft/datasets/stringer_v4/acp_replay_buffer.zarr
+    episodes: 57
+    source_sessions:
+      - 2026-11-22-20.16.58
+      - 2026-11-22-20.18.38
+      - 2026-11-22-20.44.05
+      - 2026-11-22-20.47.32
+      - 2026-11-22-20.48.44
+      - 2026-11-22-20.49.57
+      - 2026-11-22-20.57.10
+      - 2026-11-22-20.58.25
+      - 2026-11-22-21.00.20
+      - 2026-11-22-21.01.42
+      - 2026-11-22-21.03.28
+      - 2026-11-22-21.05.00
+      - 2026-11-22-21.06.07
+      - 2026-11-22-21.07.47
+      - 2026-11-22-21.09.43
+      - 2026-11-22-21.11.24
+      - 2026-11-22-21.16.10
+      - 2026-11-22-21.17.30
+      - 2026-11-22-21.19.23
+      - 2026-11-22-21.21.38
+      - 2026-11-22-21.23.01
+      - 2026-11-22-21.24.20
+      - 2026-11-22-21.25.59
+      - 2026-11-22-21.28.11
+      - 2026-11-22-21.29.47
+      - 2026-11-22-21.45.02
+      - 2026-11-22-21.46.35
+      - 2026-11-22-21.48.05
+      - 2026-11-22-21.49.39
+      - 2026-11-22-21.51.14
+      - 2026-11-22-21.53.07
+      - 2026-11-22-21.54.46
+      - 2026-11-22-21.56.23
+      - 2026-11-22-21.58.48
+      - 2026-11-22-22.00.13
+      - 2026-11-22-22.01.42
+      - 2026-11-22-22.03.20
+      - 2026-11-22-22.04.58
+      - 2026-11-22-22.07.26
+      - 2026-11-22-22.09.20
+      - 2026-11-22-22.10.55
+      - 2026-11-22-22.12.33
+      - 2026-11-22-22.13.54
+      - 2026-11-22-22.23.31
+      - 2026-11-22-22.27.30
+      - 2026-11-22-22.30.15
+      - 2026-11-22-22.32.48
+      - 2026-11-22-22.34.12
+      - 2026-11-22-22.36.05
+      - 2026-11-22-22.37.31
+      - 2026-11-22-22.38.57
+      - 2026-11-22-22.40.47
+      - 2026-11-22-22.42.17
+      - 2026-11-22-22.43.58
+      - 2026-11-22-22.45.16
+      - 2026-11-22-22.46.45
+      - 2026-11-22-22.48.18
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+    field_sha: 671aebf7f8ea92beb88a51e0c62400891be59d8a8ba2facbef86aef7708c7de0
+    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    normalizer:
+    label_recipe: ACP stiffness 3000/200/2/8, pose_source tag_fixture_tcp, T265 lever y=-0.172. stringer_v4_ffsA_reviewed (54 episodes, FFS depth) was not used.
+    built_by: unknown
+
+  - name: r1rel_local_v2_anchor
+    version: v4
+    path: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+    episodes: 57
+    source_sessions: same 57 stems as stringer_v4
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+    field_sha: 671aebf7f8ea92beb88a51e0c62400891be59d8a8ba2facbef86aef7708c7de0
+    smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_smooth_frames.npz
+    smooth_frames_sha: c1aacb7b935a102333e76c0bf4e156947e3cbe34dcc92aef260c667cff915da6
+    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    normalizer: surface/datasets/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+    normalizer_sha: 3b4a0a0fe7468c1e63171dd59b865fb675366613c80c062747944cb68d3cf667
+    long_dt: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/long_dt_gt_100ms_v4.npz
+    long_dt_sha: f06d9cadab2db9d23b01bbce70a888a3b9757ef01b61a7b7ecf5b7ab0001c0ee
+    episode_filter: /mnt/data/umidata/ft/vtevy/datasets/stringer_v4_fixb/episode_filter_v4.npz
+    episode_filter_sha: 8c257320a284f94c14d8b691cdf3064ee3176ce5f1d8be686499afce4cef0cfa
+    label_recipe: anchor sign rule on the v4 smooth sidecar, ACP stiffness and poses hardlinked, mold obs queried, carry frame
+    built_by: uncommitted
+
+# Mold files launch.py loads. training_stringer.yaml is not edited.
+molds:
+  - name: training_stringer
+    status: superseded
+    path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/configs/molds/training_stringer.yaml
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
+    field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
+    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    scan_ply: /mnt/data/boeing/scans/scan_20261011_161311/merged.ply
+    note: superseded by training_stringer_v4. File left in place.
+
+  - name: training_stringer_v4
+    status: current
+    path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/configs/molds/training_stringer_v4.yaml
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+    field_sha: 671aebf7f8ea92beb88a51e0c62400891be59d8a8ba2facbef86aef7708c7de0
+    smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_smooth_frames.npz
+    smooth_frames_sha: c1aacb7b935a102333e76c0bf4e156947e3cbe34dcc92aef260c667cff915da6
+    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    scan_ply: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_mold_fixture.ply
+    scan_ply_sha: 06db92c48ca6f5f77f75313648b1da3a63d5dda4df7387c5bddb49de56dc561b
