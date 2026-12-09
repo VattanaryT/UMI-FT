@@ -8,7 +8,7 @@ runs/
 *.zarr/
 *.bag
 *.h5
-experiments/offline_hw/out/
+surface/backends/replay/out/
 submodules/umi_day*
 
 __pycache__
@@ -26,12 +26,13 @@ intermediate_umi_output/
 figs/
 # eval outputs stay local. The scripts are tracked.
 # Upstream scripts still write into the old eval directory.
-UMIFT_Data/surface_frames_scripts/eval/
-experiments/eval/*
-!experiments/eval/*.py
+surface/eval/**
+!surface/eval/**/
+!surface/eval/*.py
+!surface/eval/**/__init__.py
 
 # closed-loop sim traces. The *.py files stay tracked.
-closedloop_sim/out/
+surface/sim/spring_plant/out/
 
 # thin-stringer open-loop exports (field, zarr, plots)
 openloop_thin_stringer/

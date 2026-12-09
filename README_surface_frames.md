@@ -10,12 +10,12 @@ Supports dataset build, training, offline checks, and real-robot deployment. No 
 
 | | Starts | Hardware | Writes |
 |---|---|---|---|
-| `UMIFT_Data/surface_frames_scripts/fixb_build_mold_field.py`, `fixb_build_datasets.py`, `fixb_build_r4_dataset.py`, `fixb_oct_v35_prepare.py` | CPU label jobs | no | zarrs under `/mnt/data/umidata/ft/mold_aware_datasets/` |
+| `surface/field/fixb_build_mold_field.py`, `fixb_build_datasets.py`, `fixb_build_r4_dataset.py`, `fixb_oct_v35_prepare.py` | CPU label jobs | no | zarrs under `/mnt/data/umidata/ft/mold_aware_datasets/` |
 | `PyriteML/train.py` via `fixb_train_*klone.sbatch` | one GPU, `accelerate` | no | checkpoints under `PYRITE_CHECKPOINT_FOLDERS` |
 | `sanity_mold_aware_ep5.py` | CPU obs + decode check | no | nothing |
 | `PyriteEnvSuites/env_runners/umift_env_runner.py` | right UR5e RTDE, wrist FT, D405, ManipServer admittance | yes | control logs, rollout video, optional scan |
 
-Training entry: `accelerate launch train.py --config-name=train_umift_workspace` with `hydra.searchpath` pointed at `UMIFT_Data/surface_frames_scripts/config` and `task=<yaml>`. Workspace default task is `umift_zucchini`; every Fix B sbatch overrides it. Sbatch files: `fixb_train_klone.sbatch` (old `stringer_data_v2_full_fixb`), `fixb_train_scanner_klone.sbatch`, `fixb_train_oct_v35_klone.sbatch`, `fixb_train_oct_v35_h4s_klone.sbatch`.
+Training entry: `accelerate launch train.py --config-name=train_umift_workspace` with `hydra.searchpath` pointed at `surface/config` and `task=<yaml>`. Workspace default task is `umift_zucchini`; every Fix B sbatch overrides it. Sbatch files: `fixb_train_klone.sbatch` (old `stringer_data_v2_full_fixb`), `fixb_train_scanner_klone.sbatch`, `fixb_train_oct_v35_klone.sbatch`, `fixb_train_oct_v35_h4s_klone.sbatch`.
 
 Deployment entry: `python PyriteEnvSuites/env_runners/umift_env_runner.py` after `source /home/boeing/umi_ft_ws/worktrees/activate.sh UMI-FT-surface_frames`. Config is the two dicts in `main()`, not CLI args. `~/.bashrc` pins `PYTHONPATH` at the other checkout; without `activate.sh` the runner loads the wrong code.
 
@@ -25,7 +25,7 @@ Safe example, run 2026-11-05, no GPU, no robot, exit 0, printed `SANITY PASS`:
 
 ```bash
 source /home/boeing/umi_ft_ws/worktrees/activate.sh UMI-FT-surface_frames
-~/miniforge3/envs/pyrite/bin/python UMIFT_Data/surface_frames_scripts/sanity_mold_aware_ep5.py
+~/miniforge3/envs/pyrite/bin/python surface/eval/sanity_mold_aware_ep5.py
 ```
 
 Reads `stringer_scanner_v2_fixb` episode 5, `shared/fixb_field.npz`, and the r2 epoch-0035 open-loop export `episode_5.npz`. Max obs error ~1e-11 m. Decode error 0.
@@ -45,16 +45,16 @@ Both scripts source these again.
 Replay check, no robot. Episodes 0 and 9, horizon 6. Refuses if `DIR` exists. r4vt foot median under 1 mm; r1rel position and rotation 0.000 mm and 0.0000 deg.
 
 ```bash
-scripts/run_replay_check.sh --out /mnt/data/umidata/ft/replay_exports/gt_925b83f
+surface/backends/replay/run_replay_check.sh --out /mnt/data/umidata/ft/replay_exports/gt_925b83f
 ```
 
 Rollout. This moves the right arm. The script sets `UMIFT_CKPT_PATH`; the file default stays the r4vt epoch-185 checkpoint.
 
 ```bash
-scripts/run_rollout.sh r4vt    # epoch=0185-train_loss=0.011.ckpt
-scripts/run_rollout.sh r1rel   # checkpoints/latest.ckpt
-scripts/run_rollout.sh r4vt --replay-episode 0   # labels, no policy call
-scripts/run_rollout.sh r1rel --replay-episode 0
+surface/backends/hardware/run_rollout.sh r4vt    # epoch=0185-train_loss=0.011.ckpt
+surface/backends/hardware/run_rollout.sh r1rel   # checkpoints/latest.ckpt
+surface/backends/hardware/run_rollout.sh r4vt --replay-episode 0   # labels, no policy call
+surface/backends/hardware/run_rollout.sh r1rel --replay-episode 0
 ```
 
 `--replay-episode` plays that episode's recorded actions through the same unnormalize, decode, ensemble, and safety path. Control log, policy-vision log, and rollout cameras stay on. The folder is `gt_replay_ep0_{unix}`, and `rollout_log.jsonl` gets `mode=gt_replay`. `plot_control_log.py --log_subdir <that folder>` draws the commanded targets and the demo (`ts_demo_0`).
@@ -80,9 +80,9 @@ Uncommitted runner checkpoint (what a launch today loads): `/oct_v35_h4s/r4_worl
 
 Both have `mold_aware_dry_run: False` and `mold_aware_abort_on_safety: True`. `README_mold_aware_rollout.md` still says dry-run defaults True and the checkpoint is September r2. The runner file wins.
 
-Tests, same python, `PYTHONPATH` includes `UMIFT_Data/surface_frames_scripts`, 14 passed in 3.05 s:
+Tests, same python, `PYTHONPATH` includes `surface`, 14 passed in 3.05 s:
 
-`UMIFT_Data/tests/test_pose_jump_mask.py`, `UMIFT_Data/tests/test_mold_calib_check.py`, `PyriteML/tests/test_drop_depth_inputs.py`.
+`surface/tests/test_pose_jump_mask.py`, `surface/tests/test_mold_calib_check.py`, `surface/tests/test_drop_depth_inputs.py`.
 
 Those tests cover the pose-jump mask, mold-calib geometry, and depth-key deletion. They do not check policy outputs or closed-loop contact.
 
@@ -94,7 +94,7 @@ Raw zarrs and checkpoints were not modified.
 
 | Stage | Owner | In → out | State |
 |---|---|---|---|
-| Config | Hydra. Task yaml from `surface_frames_scripts/config/task/`. `shape_meta` is what the checkpoint later stores. | CLI `task=` overrides the workspace default | writes `.hydra/` in the run dir |
+| Config | Hydra. Task yaml from `surface/config/task/`. `shape_meta` is what the checkpoint later stores. | CLI `task=` overrides the workspace default | writes `.hydra/` in the run dir |
 | Dataset | `hydra.utils.instantiate(cfg.task.dataset)` | zarr → in-memory copy | does not write the zarr |
 | Window | `SequenceSamplerUmiFT.sample_sequence` | RGB index, stride `sparse_query_frequency_down_sample_steps: 2` | drops scan pauses, action-timestamp gaps (`action_gap_threshold_mult: 3`), `\|pos\| > 2 m` |
 | Sample | `obs_to_obs_sample`, `action21_to_action_sample` | pose7 → pose9 (xyz + rot6d). `pose_frames` applied here | — |
@@ -227,7 +227,7 @@ Field the runner loads: `.../stringer_scanner_v2_fixb/shared/fixb_field.npz` (sa
 
 | Stage | Status |
 |---|---|
-| Episode inspection | `python UMIFT_Data/surface_frames_scripts/view_oct.py` then http://127.0.0.1:8765. Original and mold on one page. |
+| Episode inspection | `python surface/viewers/view_oct.py` then http://127.0.0.1:8765. Original and mold on one page. |
 | Train until the objective drops | Not run here. Hyak checkpoints already exist, including the h4s r4 epoch-195 file named in the dirty runner. Diffusion loss is not expected to hit zero. |
 | Reload in a fresh process with fixed noise | Not run. |
 | Offline decode | This session: `sanity_mold_aware_ep5.py` on scanner r2 episode 5, `SANITY PASS`, decode error 0 against the stored export. That is recorded-action agreement, not closed-loop success. 2026-10-21 log (epoch-35 scanner open loop, not re-run): r1 first-step surface error 6.65 mm, r2 9.03, r3 10.3. |
@@ -238,7 +238,7 @@ Field the runner loads: `.../stringer_scanner_v2_fixb/shared/fixb_field.npz` (sa
 
 ```bash
 source /home/boeing/umi_ft_ws/worktrees/activate.sh UMI-FT-surface_frames
-python UMIFT_Data/surface_frames_scripts/view_oct.py
+python surface/viewers/view_oct.py
 ```
 
 http://127.0.0.1:8765. Drag the 3D view to rotate. Left and right arrows step the wrist frame and the marker on the path. Up and down arrows change episode.
@@ -251,7 +251,7 @@ Episodes 13, 25, 29, and 42 are marked when the 50-episode audit recorded an RGB
 
 ## Training configs
 
-October Fix B yamls under `UMIFT_Data/surface_frames_scripts/config/task/`. Short runs inherit `umift_mold_aware` (rgb/depth horizon 5 stride 4, pose and mold 5 stride 16, wrench 32 stride 1, action 24 stride 1). `*_h4s` keeps those strides and uses rgb/depth 16, pose and mold 51, wrench 118, action 64 (about 4.0 s of history, 4.2 s of action). h4s r2, r4, and r1rel set `drop_depth_inputs: true`.
+October Fix B yamls under `surface/configs/task/`. Short runs inherit `umift_mold_aware` (rgb/depth horizon 5 stride 4, pose and mold 5 stride 16, wrench 32 stride 1, action 24 stride 1). `*_h4s` keeps those strides and uses rgb/depth 16, pose and mold 51, wrench 118, action 64 (about 4.0 s of history, 4.2 s of action). h4s r2, r4, and r1rel set `drop_depth_inputs: true`.
 
 | Yaml | Zarr | Action |
 |---|---|---|
@@ -285,7 +285,7 @@ Env: `pyrite`. No required args. Optional: `--host` (default `127.0.0.1`), `--po
 The zarrs are hardcoded: `stringer_v3.5`, `r4_world_fixb_tilt`, and the odom-corrected `r1rel` and `r4vt` buffers. The page shows `v1`, `v2`, `n`, and tilt. Left/right steps a frame. Up/down changes episode.
 
 ```bash
-python UMIFT_Data/surface_frames_scripts/view_oct.py
+python surface/viewers/view_oct.py
 ```
 
 Output: http://127.0.0.1:8765 . No file. Ctrl-C stops it.
@@ -295,7 +295,7 @@ Output: http://127.0.0.1:8765 . No file. Ctrl-C stops it.
 Env: `pyrite`. Required: `--mesh`. One of `--ckpt` or `--export`. `--ckpt` opens every export under `/mnt/data/umidata/ft/open_loop_exports/` whose `settings.json` names that file. It does not run the policy. Optional: `--port` (default `8766`), `--frames_npz`.
 
 ```bash
-python UMIFT_Data/surface_frames_scripts/view_openloop.py \
+python surface/viewers/view_openloop.py \
   --ckpt /mnt/data/umidata/ft/training_outputs/oct_v35_h4s_odom_r4vt/checkpoints/epoch=0185-train_loss=0.011.ckpt \
   --mesh /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
 ```
@@ -305,7 +305,7 @@ That checkpoint is named by `open_loop_exports/r4vt_e66520fae9ae` and `open_loop
 Heading-tilt on the same page. `--heading-tilt` adds the 8-d checkpoint (sin ψ, cos ψ, a, b) and a checkbox for causal-foot e199. Steps 1, 6, and 64 use the buttons on the heading bar. The first episode request runs both policies and is slow; later episodes are cached. This machine has no display, so the page is opened through an SSH tunnel.
 
 ```bash
-python UMIFT_Data/surface_frames_scripts/view_openloop.py \
+python surface/viewers/view_openloop.py \
   --ckpt /mnt/data/umidata/ft/training_outputs/oct_v35_h4s_odom_r4vt/checkpoints/epoch=0185-train_loss=0.011.ckpt \
   --mesh /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz \
   --heading-tilt \
@@ -325,20 +325,20 @@ Then open http://127.0.0.1:8766 . The defaults are heading-tilt `.../43448962/ch
 Env: `pyrite`. No CLI args. Hardcoded: checkpoint `.../oct-v35-h4s-r4vt-heading-tilt_sc_e200_bs64_valtopk_43448962/checkpoints/latest.ckpt` (epoch 100), episodes 9 and 28, one query every 4 RGB frames (0.27 s), chunk steps 1, 6, and 64.
 
 ```bash
-python experiments/eval/heading_tilt_panel.py
+python surface/eval/heading_tilt_panel.py
 ```
 
-Output: `experiments/eval/heading_tilt_43448962_e100_ep9_ep28.html`. The interactive frames and the ψ / tilt / geodesic panel are the `--heading-tilt` bar in section 2.
+Output: `surface/eval/heading_tilt_43448962_e100_ep9_ep28.html`. The interactive frames and the ψ / tilt / geodesic panel are the `--heading-tilt` bar in section 2.
 
 ### 4. Open-loop metrics, steps 1 / 6 / 64
 
 Env: `pyrite`. No CLI args. Scores val episodes 9, 12, 28, 37, 41 at RGB stride 64, then the mean of the episode means. The four checkpoints are heading-tilt epoch 25, epoch 100 (`latest.ckpt`), epoch 199, and causal-foot job 43390127 `latest.ckpt`.
 
 ```bash
-python experiments/eval/heading_tilt_horizons.py
+python surface/eval/heading_tilt_horizons.py
 ```
 
-Output: `experiments/eval/heading_tilt_43448962_horizons.json` and `heading_tilt_43448962_horizons.md`. A checkpoint that is not a readable zip is recorded as an error and the other rows are still written.
+Output: `surface/eval/heading_tilt_43448962_horizons.json` and `heading_tilt_43448962_horizons.md`. A checkpoint that is not a readable zip is recorded as an error and the other rows are still written.
 
 ### 5. Pull one checkpoint from Hyak
 
@@ -381,21 +381,21 @@ ssh vtevy@klone.hyak.uw.edu scontrol update JobId=JOBID NumCPUs=8 MinMemoryNode=
 Env: `pyrite`. No robot. Replays recorded episodes 9, 28, and 41 through `decode_chunk` with the action blend. The checkpoint is the causal-foot job 43390127 `latest.ckpt`.
 
 ```bash
-python experiments/eval/causal_foot_runner_dry_run.py
+python surface/eval/causal_foot_runner_dry_run.py
 ```
 
-Output: `experiments/eval/causal_foot_runner_dry_run.json`.
+Output: `surface/eval/causal_foot_runner_dry_run.json`.
 
 ### 8. Tests
 
 Env: `pyrite`, after the shell preamble above. The surface-frames scripts are not on the default `PYTHONPATH`.
 
 ```bash
-export PYTHONPATH="$UMIFT_ROOT/UMIFT_Data/surface_frames_scripts:$PYTHONPATH"
+export PYTHONPATH="$UMIFT_ROOT/surface:$PYTHONPATH"
 export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
 python -m pytest PyriteML/tests PyriteUtility/tests UMIFT_Data/tests PyriteEnvSuites/tests \
-  --ignore=UMIFT_Data/tests/test_golden.py -q --tb=line
-python -m pytest UMIFT_Data/tests/test_golden.py -q --tb=line
+  --ignore=surface/tests/test_golden.py -q --tb=line
+python -m pytest surface/tests/test_golden.py -q --tb=line
 ```
 
 Output is the pytest summary in the terminal. The run after the runner-path fix was 302 passed, 3 failed, then golden 1 passed. The three failures are `test_pin_replaces_every_dim_including_delta_r` (it opens the causal-foot normalizer under the removed `UMI-FT-causal_foot` worktree), `test_import_does_not_load_hardware`, and `test_log_raw_vision_to_obs_inference`.

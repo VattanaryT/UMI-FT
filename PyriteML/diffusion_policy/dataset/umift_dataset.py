@@ -135,7 +135,7 @@ class UmiFTDataset(BaseImageDataset):
         elif action_type == "r4_10":
             action_to_action_sample = action_r4_10_to_action_sample
         elif action_type == "r4_heading8":
-            from heading_tilt import action_heading8_to_action_sample
+            from surface.field.heading_tilt import action_heading8_to_action_sample
 
             action_to_action_sample = action_heading8_to_action_sample
         else:
@@ -222,7 +222,7 @@ class UmiFTDataset(BaseImageDataset):
                     replay_buffer["data"][ep]["action"]
                 )
             elif self.action_type == "r4_heading8":
-                from heading_tilt import action_heading8_from_raw
+                from surface.field.heading_tilt import action_heading8_from_raw
 
                 action, times = action_heading8_from_raw(replay_buffer_raw["data"][ep])
                 replay_buffer["data"][ep]["action"] = action
@@ -251,7 +251,7 @@ class UmiFTDataset(BaseImageDataset):
         elif self.action_type == "r4_10":
             action_to_action_sample = action_r4_10_to_action_sample
         elif self.action_type == "r4_heading8":
-            from heading_tilt import action_heading8_to_action_sample
+            from surface.field.heading_tilt import action_heading8_to_action_sample
 
             action_to_action_sample = action_heading8_to_action_sample
         else:

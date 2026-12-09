@@ -1,0 +1,217 @@
+"""Launch yaml resolution. Does not start the runner."""
+
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "surface"
+sys.path.insert(0, str(SCRIPTS))
+
+import surface.backends.hardware.launch as launch  # noqa: E402
+from surface.backends.hardware.r1rel_local import (  # noqa: E402
+    _lookup_follow,
+    assert_decode_matches_clamp,
+    reset_online_carry,
+)
+
+DEC01 = SCRIPTS / "configs" / "launch" / "r1rel_local_dec01.yaml"
+TRAIN_FIELD = (
+    "/mnt/data/umidata/ft/mold_aware_datasets/"
+    "stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz"
+)
+LOG_5845 = (
+    "/home/boeing/data/control_log/r1rel_local_e195_trainmold/"
+    "oct_v35_h4s_r1rel_local_e-1_rollout1_1796165845"
+)
+LOG_8206 = (
+    "/home/boeing/data/control_log/"
+    "oct_v35_h4s_r1rel_local_e-1_rollout1_1796168206"
+)
+ACCUM = SCRIPTS / "configs" / "launch" / "r1rel_local_dec01_accum.yaml"
+
+
+def test_every_launch_yaml_resolves():
+    paths = sorted((SCRIPTS / "configs" / "launch").glob("*.yaml"))
+    assert paths
+    for path in paths:
+        cfg = launch.resolve(path)
+        assert cfg["mode"] in ("r1rel_local", "v4")
+        assert cfg["field"]
+
+
+def test_unknown_key_raises(tmp_path):
+    text = (SCRIPTS / "configs" / "launch" / "base.yaml").read_text()
+    path = tmp_path / "extra.yaml"
+    path.write_text(text + "not_a_flag: true\n")
+    with pytest.raises(RuntimeError):
+        launch.resolve(path)
+
+
+def test_missing_key_raises(tmp_path):
+    data = yaml.safe_load((SCRIPTS / "configs" / "launch" / "base.yaml").read_text())
+    del data["exec_horizon"]
+    path = tmp_path / "short.yaml"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(RuntimeError):
+        launch.resolve(path)
+
+
+def test_v4_plus_r1rel_flags_raises(tmp_path):
+    path = tmp_path / "both.yaml"
+    path.write_text(
+        "extends: " + str(SCRIPTS / "configs" / "launch" / "base.yaml") + "\n"
+        "mode: v4\n"
+        "follow_seed_tcp: true\n"
+    )
+    with pytest.raises(RuntimeError, match="v4"):
+        launch.resolve(path)
+
+
+def test_thin_mold_null_field_raises(tmp_path):
+    path = tmp_path / "thin.yaml"
+    path.write_text(
+        "extends: " + str(SCRIPTS / "configs" / "launch" / "base.yaml") + "\n"
+        "mold: thin_stringer\n"
+    )
+    with pytest.raises(RuntimeError, match="field is null"):
+        launch.resolve(path)
+
+
+def test_log_dir_defaults_under_vtevy_rollouts(tmp_path):
+    cfg = launch.resolve(DEC01)
+    assert cfg["log_dir"] == "/mnt/data/umidata/ft/vtevy/rollouts/r1rel_local_dec01"
+    saved = dict(os.environ)
+    try:
+        launch.apply(cfg)
+        assert os.environ["PYRITE_CONTROL_LOG_FOLDERS"] == cfg["log_dir"]
+        assert os.environ["UMIFT_RUN_DIR"] == cfg["log_dir"]
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    path = tmp_path / "named.yaml"
+    path.write_text(
+        "extends: " + str(SCRIPTS / "configs" / "launch" / "base.yaml") + "\n"
+        "log_dir: /tmp/umift-log-test\n"
+    )
+    assert launch.resolve(path)["log_dir"] == "/tmp/umift-log-test"
+
+
+def test_dec01_values_and_field():
+    cfg = launch.resolve(DEC01)
+    assert cfg["field"] == TRAIN_FIELD
+    assert cfg["clamp"]["lateral_mm"] == 1
+    assert cfg["clamp"]["depth_mm"] == 100
+    assert cfg["clamp"]["mode"] == "step"
+    assert cfg["hist_stiffness"] is True
+    assert cfg["exec_horizon"] == 6
+    assert cfg["ensemble"] is True
+    assert cfg["ensemble_decay_m"] == 0.01
+    assert cfg["slow_down_factor"] == 2
+    assert cfg["ffs_depth"] is False
+    assert cfg["packer_incremental"] is False
+    assert cfg["follow_seed_tcp"] is False
+    assert cfg["extrinsics"].endswith("layup_workcell_extrinsics.yaml")
+    saved = dict(os.environ)
+    try:
+        launch.apply(cfg)
+        assert os.environ["UMIFT_MOLD_FIELD"] == TRAIN_FIELD
+        assert os.environ["UMIFT_R1REL_LOCAL_FIELD"] == TRAIN_FIELD
+        assert os.environ["UMIFT_R1REL_LOCAL"] == "1"
+        assert os.environ["UMIFT_FFSA_DEPTH"] == "0"
+        assert os.environ["UMIFT_VT_MAX_LATERAL_MM"] == "1"
+        assert os.environ["UMIFT_VT_MAX_DEPTH_MM"] == "100"
+        assert os.environ["UMIFT_HIST_STIFFNESS"] == "1"
+        assert os.environ["UMIFT_FOLLOW_SEED_TCP"] == "0"
+        from PyriteConfig.tasks.umift import umift_type_conversions as conv
+        from surface.backends.hardware.r1rel_local import action21_postprocess_local
+
+        assert conv.action21_postprocess is action21_postprocess_local
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def test_ffs_depth_without_depth_raises():
+    cfg = launch.resolve(DEC01)
+    cfg["ffs_depth"] = True
+    with pytest.raises(RuntimeError, match="depth_0"):
+        launch.reject_ffs_without_depth(cfg, {"obs": {}})
+
+
+def test_decode_guard_60_deg():
+    eye = np.eye(4)
+    r = np.eye(3)
+    n_ok = np.array([np.sin(np.deg2rad(59)), 0.0, np.cos(np.deg2rad(59))])
+    angle = assert_decode_matches_clamp(r, np.zeros(3), eye, n_clamp_fixture=n_ok)
+    assert angle < 60.0
+    n_bad = np.array([np.sin(np.deg2rad(61)), 0.0, np.cos(np.deg2rad(61))])
+    with pytest.raises(RuntimeError):
+        assert_decode_matches_clamp(r, np.zeros(3), eye, n_clamp_fixture=n_bad)
+
+
+def test_empty_packer_seed_on_returns_tcp():
+    os.environ["UMIFT_FOLLOW_SEED_TCP"] = "1"
+    try:
+        reset_online_carry()
+        tcp = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        got = _lookup_follow(np.zeros(3), tcp)
+        assert np.allclose(got, tcp)
+    finally:
+        os.environ.pop("UMIFT_FOLLOW_SEED_TCP", None)
+        reset_online_carry()
+
+
+def test_applied_scan_ply_is_the_resolved_registry_scan():
+    cfg = launch.resolve(DEC01)
+    saved = dict(os.environ)
+    try:
+        launch.stage_record(cfg)
+        assert launch.applied_scan_ply() == (
+            "/mnt/data/boeing/scans/scan_20261011_161311/merged.ply"
+        )
+        os.environ.pop("UMIFT_LAUNCH_RESOLVED", None)
+        assert launch.applied_scan_ply() is None
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def test_write_launch_record(tmp_path):
+    cfg = launch.resolve(DEC01)
+    saved = dict(os.environ)
+    try:
+        launch.stage_record(cfg)
+        launch.write_launch_record(tmp_path)
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    assert (tmp_path / "launch_resolved.yaml").is_file()
+    text = (tmp_path / "launch_meta.json").read_text()
+    assert "commit" in text
+    assert "dirty" in text
+
+
+@pytest.mark.skipif(not Path(LOG_5845).is_dir(), reason="5845 log absent")
+def test_replay_5845_matches_dec01():
+    bad, _notes = launch.compare_log(launch.resolve(DEC01), LOG_5845)
+    assert bad == []
+
+
+@pytest.mark.skipif(not Path(LOG_8206).is_dir(), reason="8206 log absent")
+def test_replay_8206_is_not_dec01():
+    bad, _notes = launch.compare_log(launch.resolve(DEC01), LOG_8206)
+    assert any("accum" in line or "lateral" in line for line in bad)
+
+
+@pytest.mark.skipif(not Path(LOG_8206).is_dir(), reason="8206 log absent")
+def test_replay_8206_matches_accum():
+    cfg = launch.resolve(ACCUM)
+    assert cfg["clamp"]["mode"] == "accum"
+    assert cfg["clamp"]["lateral_mm"] is None
+    assert cfg["clamp"]["accum_mm"] == 4
+    bad, _notes = launch.compare_log(cfg, LOG_8206)
+    assert bad == []

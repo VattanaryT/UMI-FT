@@ -20,9 +20,9 @@ import zarr
 from scipy.spatial.transform import Rotation
 
 # Fix B / mold-aware runtime (shared with offline eval scripts)
-_SURFACE_SCRIPTS = Path(__file__).resolve().parents[2] / "UMIFT_Data" / "surface_frames_scripts"
-if str(_SURFACE_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(_SURFACE_SCRIPTS))
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 # from PyriteConfig.tasks.common.common_type_conversions import raw_to_obs
 from PyriteConfig.tasks.umift.umift_type_conversions import raw_to_obs_inference
@@ -38,7 +38,7 @@ from PyriteUtility.planning_control.policy_clock import (
     PolicyElapsedClock,
     scale_obs_windows_by_slow_down,
 )
-from PyriteEnvSuites.env_runners.policy_start_pose import (
+from surface.backends.hardware.policy_start_pose import (
     POLICY_LOOKBACK_S,
     MAX_ROT_STEP_DEG,
     allow_normal_gap,
@@ -60,7 +60,7 @@ from PyriteEnvSuites.env_runners.policy_start_pose import (
     wrist3_seeds,
     zarr_for_policy_start,
 )
-from PyriteEnvSuites.env_runners.dataset_start_pose import (
+from surface.backends.hardware.dataset_start_pose import (
     DATASET_START_EPISODE,
     central_episode_start,
     dataset_poses_are_fixture,
@@ -69,12 +69,12 @@ from PyriteEnvSuites.env_runners.dataset_start_pose import (
     read_cartesian_safe_zone,
     tcp_inside_safe_zone,
 )
-from PyriteEnvSuites.env_runners.rollout_experiment_log import (
+from surface.backends.hardware.rollout_experiment_log import (
     CAMERA_HZ,
     append_rollout_journal,
     format_horizon_banner,
 )
-from PyriteEnvSuites.env_runners.stiffness_floor import (
+from surface.backends.hardware.stiffness_floor import (
     read_press_stiffness_floor,
     write_stiffness_trace,
 )
@@ -101,7 +101,7 @@ from PyriteEnvSuites.env_runners.rollout_cam_recorder import (
     DEFAULT_ORBBEC_V4L,
     RolloutCamRecorder,
 )
-from PyriteEnvSuites.env_runners.term_color import print_red, print_yellow
+from surface.backends.hardware.term_color import print_red, print_yellow
 
 from PyriteEnvSuites.utils.env_utils import (
     pose9g1_to_traj,
@@ -277,8 +277,8 @@ def _camera_poses_clear(poses_base, T_fixture_from_base, normal, offset) -> bool
     """True when every D405 housing corner stays above the flange plane."""
     if normal is None:
         return True
-    from fixb_labels import pose7_to_Rp
-    from mold_aware_runtime import CAM_TABLE_MARGIN_M, d405_housing_corners_in_tcp
+    from surface.labels.fixb_labels import pose7_to_Rp
+    from surface.backends.hardware.mold_aware_runtime import CAM_TABLE_MARGIN_M, d405_housing_corners_in_tcp
 
     T = np.asarray(T_fixture_from_base, dtype=np.float64).reshape(4, 4)
     R, p = pose7_to_Rp(np.asarray(poses_base, dtype=np.float64).reshape(-1, 7))
@@ -317,7 +317,7 @@ def approach_start_pose(
             f"[approach] Start is {sd * 1e3:.0f} mm from the mold. Not moving."
         )
         return False
-    from fixb_labels import pose7_to_Rp
+    from surface.labels.fixb_labels import pose7_to_Rp
 
     tool_R, _ = pose7_to_Rp(start_fix.reshape(1, 7))
     tool_z = np.asarray(tool_R, dtype=np.float64).reshape(3, 3)[:, 2]
@@ -640,7 +640,7 @@ def move_to_dataset_start_pose(
 
 def move_to_trainmold_start_pose(env, id_list: list, *, hardware_config_path: str) -> bool:
     """Move to the training-mold xyz with the last good start orientation."""
-    from PyriteEnvSuites.env_runners.dataset_start_pose import trainmold_start_pose7
+    from surface.backends.hardware.dataset_start_pose import trainmold_start_pose7
 
     return _confirm_and_move(
         env,
@@ -898,7 +898,7 @@ def tool_tilt_deg(R_tool: np.ndarray, R_field: np.ndarray, R_off: np.ndarray) ->
 
 def pose7_batch_to_fixture(pose7: np.ndarray, T_fixture_from_base: np.ndarray) -> np.ndarray:
     """Map pose7 batch (…,7) from right_base → fixture (mold / FixB frame)."""
-    from fixb_labels import Rp_to_pose7, pose7_to_Rp
+    from surface.labels.fixb_labels import Rp_to_pose7, pose7_to_Rp
 
     pose7 = np.asarray(pose7, dtype=np.float64)
     flat = pose7.reshape(-1, 7)
@@ -1261,7 +1261,7 @@ if "PYRITE_CONTROL_LOG_FOLDERS" not in os.environ:
 checkpoint_folder_path = os.environ.get("PYRITE_CHECKPOINT_FOLDERS")
 hardware_config_folder_path = os.environ.get("PYRITE_HARDWARE_CONFIG_FOLDERS")
 control_log_folder_path = os.environ.get("PYRITE_CONTROL_LOG_FOLDERS")
-# One run directory, when scripts/run_rollout.sh --out_dir (or UMIFT_RUN_DIR) is set.
+# One run directory, when surface/backends/hardware/run_rollout.sh --out_dir (or UMIFT_RUN_DIR) is set.
 # Unset keeps logs under PYRITE_CONTROL_LOG_FOLDERS.
 _run_dir = os.environ.get("UMIFT_RUN_DIR", "").strip()
 if _run_dir:
@@ -1316,13 +1316,13 @@ def _vt_clamp_applies(mold_runtime, r4vt: bool, mold_run_type: str) -> bool:
     """Both r1rel runners. r4 decode keeps its own virtual target."""
     if mold_runtime is None or r4vt or mold_run_type != "r1_world_world":
         return False
-    from mold_aware_runtime import vt_clamp_enabled
+    from surface.backends.hardware.mold_aware_runtime import vt_clamp_enabled
 
     return bool(vt_clamp_enabled())
 
 
 def _clamp_vt_se3(mold_runtime, nominal_se3, vt_se3, T_fixture_from_base):
-    from mold_aware_runtime import clamp_virtual_target_xyz
+    from surface.backends.hardware.mold_aware_runtime import clamp_virtual_target_xyz
 
     vt = np.array(vt_se3, copy=True, dtype=np.float64)
     clamped, report = clamp_virtual_target_xyz(
@@ -1341,7 +1341,7 @@ def _clamp_sent_vt(
     T_fixture_from_base,
 ):
     """Clamp the executed virtual target. Rebuild K only when a step moved."""
-    from mold_aware_runtime import clamp_command_xyz, stiffness_after_vt_clamp
+    from surface.backends.hardware.mold_aware_runtime import clamp_command_xyz, stiffness_after_vt_clamp
 
     nominal = np.array(nominal_pose7, copy=True, dtype=np.float64)
     vt = np.array(vt_pose7, copy=True, dtype=np.float64)
@@ -1378,7 +1378,7 @@ def _clamp_sent_vt(
 
 def _print_caps(control_para, r4vt: bool, mold_field=None, extrinsics_path=None) -> None:
     """One console line of every cap this process will enforce. Unset prints as off."""
-    from mold_aware_runtime import (
+    from surface.backends.hardware.mold_aware_runtime import (
         HIST_OFF_AXIS_N_PER_M,
         HIST_ROT_NM_PER_RAD,
         hist_stiffness_enabled,
@@ -1430,7 +1430,7 @@ def _print_caps(control_para, r4vt: bool, mold_field=None, extrinsics_path=None)
     else:
         jump_txt = "off"
     if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
-        from r1rel_local import DECODE_CLAMP_MAX_DEG, FOLLOW_OMEGA_DEG_S
+        from surface.backends.hardware.r1rel_local import DECODE_CLAMP_MAX_DEG, FOLLOW_OMEGA_DEG_S
 
         local = (
             f"decode_vs_clamp={DECODE_CLAMP_MAX_DEG:.0f} deg "
@@ -1542,7 +1542,7 @@ def log_horizon(
                     continue
                 action_log.create_dataset(name, data=np.asarray(report[name])[:exe])
         if os.environ.get("UMIFT_FOLLOW_JUMP_GUARD", "").strip() == "1":
-            from r1rel_local import follow_jump_report
+            from surface.backends.hardware.r1rel_local import follow_jump_report
 
             rejected, jump_deg = follow_jump_report()
             action_log.create_dataset("follow_jump_rejected", data=np.array([rejected], dtype=np.uint8))
@@ -1618,7 +1618,7 @@ def print_loaded_action_normalizer(policy) -> None:
     if scale.size == 10:
         causal = (
             Path(__file__).resolve().parents[2]
-            / "UMIFT_Data/surface_frames_scripts/assets"
+            / "surface/assets"
             / "oct_v35_h4s_r4vt_action_normalizer_minmax_causal_foot.pkl"
         )
         pinned = (
@@ -1673,8 +1673,8 @@ def _write_run_meta_if_requested(start_pose, pose_note, control_para, pipeline_p
     run_dir = os.environ.get("UMIFT_RUN_DIR", "").strip()
     if not run_dir:
         return
-    from PyriteEnvSuites.env_runners.run_meta import write_run_meta
-    from mold_geom_train_frame import orientation_info
+    from surface.backends.hardware.run_meta import write_run_meta
+    from surface.field.mold_geom_train_frame import orientation_info
 
     orient = orientation_info()
     write_run_meta(
@@ -1789,7 +1789,7 @@ def main():
     if _mold_field:
         control_para["mold_aware_field_npz"] = _mold_field
     if os.environ.get("UMIFT_LAUNCH_RESOLVED", "").strip():
-        from launch import applied_scan_ply
+        from surface.backends.hardware.launch import applied_scan_ply
 
         _scan_ply = applied_scan_ply()
         if _scan_ply:
@@ -1955,7 +1955,7 @@ def main():
     # right_base; keep T_fixture_from_right_base for mold obs/decode.
     mold_T_fixture_from_base: Optional[np.ndarray] = None
     if "robot0_mold_geom" in shape_meta["obs"]:
-        from mold_aware_runtime import (
+        from surface.backends.hardware.mold_aware_runtime import (
             FixBActionEnsembler,
             MoldAwareRuntime,
             camera_table_from_flange,
@@ -2011,7 +2011,7 @@ def main():
             f"field={control_para['mold_aware_field_npz']}"
         )
         if _vt_clamp_applies(mold_runtime, r4vt, mold_run_type):
-            from mold_aware_runtime import (
+            from surface.backends.hardware.mold_aware_runtime import (
                 vt_accum_limit_m,
                 vt_clamp_limits_m,
                 vt_demo_path,
@@ -2057,8 +2057,8 @@ def main():
             f"orientation_z_inward={bool(getattr(_field, 'orientation_z_inward', False))} "
             f"sidecar={_side} exists={_side.is_file()}"
         )
-        from mold_geom_train_frame import enabled as _train_frame_enabled
-        from mold_geom_train_frame import orientation_info
+        from surface.field.mold_geom_train_frame import enabled as _train_frame_enabled
+        from surface.field.mold_geom_train_frame import orientation_info
 
         _train_info = orientation_info()
         _mold_train_frame = bool(_train_frame_enabled())
@@ -2067,11 +2067,11 @@ def main():
             f"orientation={_train_info['file']} sha={_train_info['sha']}"
         )
         if r4vt:
-            from jump_guard import MAX_CONSECUTIVE_HOLDS, MAX_STEP_DEG, MAX_STEP_MM, TargetJumpGuard
+            from surface.backends.hardware.jump_guard import MAX_CONSECUTIVE_HOLDS, MAX_STEP_DEG, MAX_STEP_MM, TargetJumpGuard
 
             r4_jump_guard = TargetJumpGuard()
-            from fixb_tcp_track import GATE_M
-            from mold_aware_runtime import (
+            from surface.labels.fixb_tcp_track import GATE_M
+            from surface.backends.hardware.mold_aware_runtime import (
                 CAM_TABLE_MARGIN_M,
                 HOP_HOLD_LIMIT,
                 ORI_LABEL_HOLD_DEG,
@@ -2242,7 +2242,7 @@ def main():
                     f"(x{wrench_corr:.2f})"
                 )
 
-    from mold_aware_runtime import align_obs_slack_samples
+    from surface.backends.hardware.mold_aware_runtime import align_obs_slack_samples
 
     _align_slack = align_obs_slack_samples()
     ts_pose_query_size = (
@@ -2495,11 +2495,11 @@ def main():
     if _r1rel_on and _v4_on:
         raise RuntimeError("UMIFT_R1REL_LOCAL and UMIFT_V4_FIELD are both set; not sending")
     if _r1rel_on:
-        from r1rel_local import install_postprocess
+        from surface.backends.hardware.r1rel_local import install_postprocess
 
         install_postprocess()
     if _v4_on:
-        from v4_field_runtime import install_postprocess as _v4_install
+        from surface.backends.hardware.v4_field_runtime import install_postprocess as _v4_install
 
         _v4_install()
     controller = ModelPredictiveController(
@@ -2511,7 +2511,7 @@ def main():
         fix_orientation=control_para["fix_orientation"],
     )
     if _r1rel_on:
-        from r1rel_local import action21_postprocess_local
+        from surface.backends.hardware.r1rel_local import action21_postprocess_local
 
         if controller.action_postprocess is not action21_postprocess_local:
             raise RuntimeError(
@@ -2519,7 +2519,7 @@ def main():
             )
         print("[r1rel] controller bound action21_postprocess_local")
     if _v4_on:
-        from v4_field_runtime import action21_postprocess_v4, causal_lookup_on
+        from surface.backends.hardware.v4_field_runtime import action21_postprocess_v4, causal_lookup_on
 
         if controller.action_postprocess is not action21_postprocess_v4:
             raise RuntimeError(
@@ -2598,14 +2598,14 @@ def main():
         print("[stiffness] press-axis floor off")
     else:
         print(f"[stiffness] press-axis floor {stiffness_floor:.0f} N/m")
-    from mold_aware_runtime import (
+    from surface.backends.hardware.mold_aware_runtime import (
         hist_stiffness_enabled,
         press_stiffness_limit,
         tangential_stiffness_n_per_m,
     )
 
     if hist_stiffness_enabled():
-        from mold_aware_runtime import vt_clamp_enabled
+        from surface.backends.hardware.mold_aware_runtime import vt_clamp_enabled
 
         clamp_note = (
             "; a fired VT clamp rebuilds this same matrix"
@@ -2637,9 +2637,9 @@ def main():
         else None
     )
     r4_pose_ensemblers = None
-    from dn_bias import millimeters as _dn_bias_mm
-    from tcp_offset import millimeters as _tcp_offset_mm
-    from tcp_offset import shift_pose7 as _shift_pose7
+    from surface.labels.dn_bias import millimeters as _dn_bias_mm
+    from surface.field.tcp_offset import millimeters as _tcp_offset_mm
+    from surface.field.tcp_offset import shift_pose7 as _shift_pose7
 
     tcp_offset_mm = _tcp_offset_mm()
     dn_bias_mm = _dn_bias_mm()
@@ -2734,7 +2734,7 @@ def main():
     gt_replay = None
     replay_ep = os.environ.get("UMIFT_REPLAY_EPISODE", "").strip()
     if replay_ep:
-        from gt_replay import GtReplay
+        from surface.backends.hardware.gt_replay import GtReplay
 
         gt_arm = "r4vt" if r4vt else "r1rel"
         gt_replay = GtReplay(
@@ -2761,7 +2761,7 @@ def main():
     if os.environ.get("UMIFT_RAW_POSE_REPLAY", "").strip():
         if gt_replay is not None:
             raise RuntimeError("UMIFT_RAW_POSE_REPLAY cannot be combined with a label replay.")
-        from raw_pose_mode import from_env as _raw_from_env
+        from surface.policy.raw_pose_mode import from_env as _raw_from_env
 
         raw_pose = _raw_from_env(
             int(control_para["sparse_execution_horizon"]),
@@ -2780,9 +2780,9 @@ def main():
             for token in ("field_v3r", "liftos")
         )
         mold_runtime.tcp_relative_rotation = _tcp_rot
-        from mold_aware_runtime import tcp_rot_newest_enabled
-        from pose_ensemble import DECAY_M as _pose_decay
-        from pose_ensemble import enabled as pose_ensemble_enabled
+        from surface.backends.hardware.mold_aware_runtime import tcp_rot_newest_enabled
+        from surface.policy.pose_ensemble import DECAY_M as _pose_decay
+        from surface.policy.pose_ensemble import enabled as pose_ensemble_enabled
 
         mold_runtime.tcp_rot_newest = bool(_tcp_rot and tcp_rot_newest_enabled())
         if pose_ensemble_enabled() and tcp_rot_newest_enabled():
@@ -2840,7 +2840,7 @@ def main():
                 None if gt_replay is not None else read_policy_start_episode()
             )
             if gt_replay is not None and mold_T_fixture_from_base is not None:
-                from mold_aware_runtime import shift_fixture_up
+                from surface.backends.hardware.mold_aware_runtime import shift_fixture_up
 
                 start_fix = shift_fixture_up(gt_replay.start_pose7, bench_lift_m)
                 start_base = pose7_change_frame(
@@ -2850,7 +2850,7 @@ def main():
                 if bench_lift_m:
                     pose_note += f", lifted {bench_lift_m * 1e3:.0f} mm fixture up"
             elif gt_replay is not None:
-                from mold_aware_runtime import shift_fixture_up
+                from surface.backends.hardware.mold_aware_runtime import shift_fixture_up
 
                 start_base = shift_fixture_up(gt_replay.start_pose7, bench_lift_m)
                 pose_note = f"recorded episode {gt_replay.episode}, fixture frame"
@@ -3008,10 +3008,10 @@ def main():
         log = None
         horizon_count = 0
         if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
-            from r1rel_local import reset_online_carry
+            from surface.backends.hardware.r1rel_local import reset_online_carry
 
             reset_online_carry()
-            from mold_aware_runtime import reset_lateral_accum
+            from surface.backends.hardware.mold_aware_runtime import reset_lateral_accum
 
             reset_lateral_accum()
         episode_ts = int(time.time())
@@ -3127,7 +3127,7 @@ def main():
                 log.attrs["mode"] = "gt_replay"
                 log.attrs["gt_replay_episode"] = int(gt_replay.episode)
             if os.environ.get("UMIFT_LAUNCH_RESOLVED", "").strip():
-                from launch import write_launch_record
+                from surface.backends.hardware.launch import write_launch_record
 
                 write_launch_record(episode_log_path)
             printOrNot(vbs_h1, "Control log:", episode_log_path)
@@ -3149,7 +3149,7 @@ def main():
         episode_initial_time_s = env.current_hardware_time_s
         _v4_wrench_over = False
         if os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on"):
-            from v4_field_runtime import reset_online_carry
+            from surface.backends.hardware.v4_field_runtime import reset_online_carry
 
             reset_online_carry()
             _vt_mm = os.environ.get("UMIFT_VT_MAX_DEPTH_MM", "").strip()
@@ -3189,7 +3189,7 @@ def main():
             )
             time.sleep(POLICY_LOOKBACK_S)
         if r4vt and mold_runtime is not None and mold_T_fixture_from_base is not None:
-            from mold_aware_runtime import LEAD_IN_SPEED_MPS, lead_in_poses, lead_in_seconds
+            from surface.backends.hardware.mold_aware_runtime import LEAD_IN_SPEED_MPS, lead_in_poses, lead_in_seconds
 
             lead_s = lead_in_seconds()
             if lead_s > 0.0 and demo_path_base is not None:
@@ -3315,7 +3315,7 @@ def main():
                     obs_raw[f"rgb_time_stamps_{id}"] = obs_raw[
                         f"ultrawide_time_stamps_{id}"
                     ]
-            from mold_aware_runtime import align_obs_to_image
+            from surface.backends.hardware.mold_aware_runtime import align_obs_to_image
 
             # Keep the poses that are newer than the image. The packer smooth
             # needs that half-window, and align_obs trims them away.
@@ -3334,13 +3334,13 @@ def main():
                 wall_now_s=time.time(),
             )
             if _r1_pose is not None:
-                from r1rel_local import ingest_base_poses, set_packer_query_time
+                from surface.backends.hardware.r1rel_local import ingest_base_poses, set_packer_query_time
 
                 ingest_base_poses(_r1_pose, _r1_time, obs_raw.get("rgb_time_stamps_0"))
                 if "robot_time_stamps_0" in obs_raw and len(obs_raw["robot_time_stamps_0"]):
                     set_packer_query_time(float(np.asarray(obs_raw["robot_time_stamps_0"]).reshape(-1)[-1]))
             if _v4_pose is not None:
-                from v4_field_runtime import ingest_base_poses, set_packer_query_time
+                from surface.backends.hardware.v4_field_runtime import ingest_base_poses, set_packer_query_time
 
                 ingest_base_poses(_v4_pose, _v4_time, obs_raw.get("rgb_time_stamps_0"))
                 if "robot_time_stamps_0" in obs_raw and len(obs_raw["robot_time_stamps_0"]):
@@ -3388,7 +3388,7 @@ def main():
                     sd_now = float(mold_fill["sd"][-1])
                     ep_sd.append(sd_now)
                     R_now = mold_fill["R"][-1]
-                    from fixb_labels import pose7_to_Rp as _pose7_tilt
+                    from surface.labels.fixb_labels import pose7_to_Rp as _pose7_tilt
 
                     R_tool, _ = _pose7_tilt(pose_fix[-1].reshape(1, 7))
                     ep_tilt.append(
@@ -3407,8 +3407,8 @@ def main():
                     w = np.asarray(obs_raw[wkey][-1], dtype=np.float64).reshape(-1)
                     ep_force.append(float(np.linalg.norm(w[:3])))
                     if mold_fill:
-                        from dn_bias import in_contact as _dn_in_contact
-                        from fixb_labels import pose7_to_Rp as _pose7_fn
+                        from surface.labels.dn_bias import in_contact as _dn_in_contact
+                        from surface.labels.fixb_labels import pose7_to_Rp as _pose7_fn
 
                         tool_R, _ = _pose7_fn(pose_fix[-1].reshape(1, 7))
                         fn_now = abs(
@@ -3437,7 +3437,7 @@ def main():
                             time.sleep(max(0.0, execution_duration_s))
                             continue
                 elif mold_fill:
-                    from dn_bias import in_contact as _dn_in_contact
+                    from surface.labels.dn_bias import in_contact as _dn_in_contact
 
                     horizon_dn_contact = _dn_in_contact(0.0, float(mold_fill["sd"][-1]))
 
@@ -3515,7 +3515,7 @@ def main():
                 raw_action, _label_idx = gt_replay.current()
                 raw_action = np.asarray(raw_action, dtype=np.float64)
                 if raw_action.shape[-1] == 10:
-                    from mold_aware_runtime import expand_r4_action
+                    from surface.backends.hardware.mold_aware_runtime import expand_r4_action
 
                     raw_action = expand_r4_action(raw_action)
                 controller.last_raw_action = raw_action
@@ -3588,7 +3588,7 @@ def main():
                 in ("r2_world_fixb", "r3_surface_fixb", "r4_world_fixb_tilt")
                 and controller.last_raw_action is not None
             ):
-                from fixb_labels import pose7_to_Rp as _pose7_to_Rp
+                from surface.labels.fixb_labels import pose7_to_Rp as _pose7_to_Rp
 
                 assert mold_T_fixture_from_base is not None
                 pose7_fix = pose7_batch_to_fixture(
@@ -3601,7 +3601,7 @@ def main():
                 if r4vt:
                     exec_now = int(control_para["sparse_execution_horizon"])
                     if r4_pose_ensemblers is not None:
-                        from pose_ensemble import snapshot_carry
+                        from surface.policy.pose_ensemble import snapshot_carry
 
                         carry_snap = snapshot_carry(mold_runtime)
                     elif getattr(mold_runtime, "tcp_rot_newest", False):
@@ -3622,7 +3622,7 @@ def main():
                     )
                 label_R = None
                 if gt_replay is not None and r4vt:
-                    from mold_aware_runtime import ORI_LABEL_HOLD_DEG
+                    from surface.backends.hardware.mold_aware_runtime import ORI_LABEL_HOLD_DEG
 
                     label_idx = np.asarray(
                         gt_replay.windows[gt_replay.k][: raw_a.shape[0]]
@@ -3637,7 +3637,7 @@ def main():
                         "yes",
                     ):
                         if not hasattr(gt_replay, "mold_x"):
-                            import replay_gt as _replay_gt
+                            import surface.backends.hardware.replay_gt as _replay_gt
 
                             _grp = _replay_gt._open_episode(
                                 _replay_gt.R4VT_ZARR, gt_replay.episode
@@ -3668,7 +3668,7 @@ def main():
                 # The surface normal is −Y on the flange and −Z on the wall, so
                 # lifting along n would slide the wall section sideways.
                 if bench_lift_m:
-                    from mold_aware_runtime import shift_fixture_up
+                    from surface.backends.hardware.mold_aware_runtime import shift_fixture_up
 
                     decoded["x_s"] = shift_fixture_up(decoded["x_s"], bench_lift_m)
                     decoded["x_d"] = shift_fixture_up(decoded["x_d"], bench_lift_m)
@@ -3807,7 +3807,7 @@ def main():
                 # foot tracker by the executed prefix only; the blend below
                 # then anchors the next slew on the scheduled pose.
                 if carry_snap is not None:
-                    from pose_ensemble import restore_carry
+                    from surface.policy.pose_ensemble import restore_carry
 
                     restore_carry(mold_runtime, carry_snap)
                     prefix = min(int(exec_now), int(raw_a.shape[0]))
@@ -3855,7 +3855,7 @@ def main():
                     and decoded.get("n_out") is not None
                     and decoded.get("delta_n") is not None
                 ):
-                    from dn_bias import apply_bias
+                    from surface.labels.dn_bias import apply_bias
 
                     apply_bias(decoded, dn_bias_mm)
                     print(
@@ -3963,7 +3963,7 @@ def main():
             )
             outputs_eoat = action_eoat
             # decode stiffness matrix
-            from mold_aware_runtime import compliance_command, rebuild_hist_stiffness
+            from surface.backends.hardware.mold_aware_runtime import compliance_command, rebuild_hist_stiffness
 
             floored_by_id = {}
             for id in id_list:
@@ -4135,9 +4135,9 @@ def main():
                     if outputs_eoat is not None and "eoat" in blended:
                         outputs_eoat[id] = blended["eoat"]
                 if r4_pose_ensemblers is not None and mold_runtime is not None:
-                    from fixb_labels import Rp_to_pose7 as _Rp_to_pose7
-                    from fixb_labels import pose7_to_Rp as _pose7_to_Rp
-                    from pose_ensemble import apply_blended_carry
+                    from surface.labels.fixb_labels import Rp_to_pose7 as _Rp_to_pose7
+                    from surface.labels.fixb_labels import pose7_to_Rp as _pose7_to_Rp
+                    from surface.policy.pose_ensemble import apply_blended_carry
 
                     if r4_jump_guard is not None:
                         sent = np.asarray(outputs_ts_targets[0], dtype=np.float64).reshape(-1, 7)
@@ -4300,7 +4300,7 @@ def main():
                 )
 
             if os.environ.get("UMIFT_V4_FIELD", "").strip().lower() in ("1", "true", "yes", "on"):
-                from v4_field_runtime import (
+                from surface.backends.hardware.v4_field_runtime import (
                     DECODE_FIELD_MAX_DEG,
                     cap_press_force,
                     cap_virtual_target_depth,
@@ -4326,7 +4326,7 @@ def main():
                         )
                 _press = os.environ.get("UMIFT_PRESS_FORCE_MAX_N", "").strip()
                 if _press:
-                    from mold_aware_runtime import clip_press_stiffness
+                    from surface.backends.hardware.mold_aware_runtime import clip_press_stiffness
 
                     _k = clip_press_stiffness(
                         np.asarray(stiffness_trace[0][0], dtype=np.float64).reshape(-1)
@@ -4345,7 +4345,7 @@ def main():
                             flush=True,
                         )
                         if use_hist_stiffness:
-                            from mold_aware_runtime import rebuild_hist_stiffness
+                            from surface.backends.hardware.mold_aware_runtime import rebuild_hist_stiffness
 
                             outputs_ts_stiffnesses[0] = rebuild_hist_stiffness(
                                 outputs_ts_nominal_targets[0],
@@ -4381,7 +4381,7 @@ def main():
                 )  # 6 x (6xN) to 12 x (6xN)
 
             if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
-                from r1rel_local import (
+                from surface.backends.hardware.r1rel_local import (
                     assert_decode_matches_clamp,
                     last_decode_rotation,
                 )

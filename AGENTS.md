@@ -30,4 +30,4 @@ Do not touch:
 
 Do not edit existing viewers, configs, zarrs, labels, normalizers, sidecars, extrinsics yamls, or golden npz files.
 
-`viewers/layout_spec.yaml` is the layout lock. `UMIFT_Data/tests/test_viewer_layout_lock.py` rebuilds each page or figure offline and fails if panels, axes, or trace format move. A new data trace inside an existing panel still passes.
+`surface/viewers/layout_spec.yaml` is the layout lock. `surface/tests/test_viewer_layout_lock.py` rebuilds each page or figure offline and fails if panels, axes, or trace format move. A new data trace inside an existing panel still passes.
