@@ -19,6 +19,9 @@ from surface.tests.golden.record_golden import capture  # noqa: E402
 GOLDEN = HERE / "golden"
 EXPLAINED = GOLDEN / "explained.json"
 ATOL = 1e-5
+# 17d898a put the 5 N·s/m tangential damper back. runner_causal_foot.npz is the
+# capture from before that plant change. The comparison target is the new file.
+LEGACY = {"runner_causal_foot"}
 
 
 def _explained():
@@ -58,6 +61,8 @@ def test_golden_outputs():
     for path in saved:
         ref = np.load(path, allow_pickle=False)
         branch = path.stem
+        if branch in LEGACY:
+            continue
         allowed = reasons.get(branch, {})
         if allowed.get("_skip"):
             continue

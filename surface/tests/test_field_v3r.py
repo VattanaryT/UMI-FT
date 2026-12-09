@@ -4,6 +4,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
+import yaml
 import zarr
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "surface"
@@ -21,7 +23,27 @@ from surface.policy.r4vt_horizon import control_dts, decode_horizon  # noqa: E40
 DATA = Path("/mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr")
 V2 = DATA / "r4vt_field_v2_k3000/acp_replay_buffer.zarr"
 V3 = DATA / "r4vt_field_v3r/acp_replay_buffer.zarr"
-THIN = Path(__file__).resolve().parents[2] / "surface" / "eval" / "thin_heldout"
+REGISTRY = Path(__file__).resolve().parents[1] / "datasets" / "registry.yaml"
+
+
+def _thin_root() -> Path | None:
+    """Replay zarrs live under the registry's thin_heldout path. Skip when absent."""
+    doc = yaml.safe_load(REGISTRY.read_text())
+    row = next((item for item in doc.get("datasets") or [] if item.get("name") == "thin_heldout"), None)
+    if row is None or not row.get("path"):
+        return None
+    path = Path(row["path"])
+    needed = (
+        path / "C_first" / "replay.zarr",
+        path / "A_full" / "replay.zarr",
+        path / "export" / "causal_e25" / "episode_0.npz",
+        path / "export" / "causal_e25" / "episode_1.npz",
+    )
+    if not all(item.exists() for item in needed):
+        return None
+    return path
+
+
 STEPS = (1, 6, 16, 64)
 H = 64
 SAME = ("fixb_v_par_0", "fixb_delta_n_0", "stiffness_0", "ts_pose_command_0")
@@ -118,9 +140,12 @@ def test_train_roundtrip():
 
 
 def test_thin_roundtrip():
+    thin = _thin_root()
+    if thin is None:
+        pytest.skip("thin_heldout is absent from the registry or from disk")
     pos_rows, rot_rows = [], []
     for letter, folder in (("C", "C_first"), ("A", "A_full")):
-        ep = zarr.open(THIN / folder / "replay.zarr", "r")["data"]["episode_0"]
+        ep = zarr.open(str(thin / folder / "replay.zarr"), "r")["data"]["episode_0"]
         robot_t = np.asarray(ep["robot_time_stamps_0"]).reshape(-1)
         rgb_t = np.asarray(ep["rgb_time_stamps_0"]).reshape(-1)
         tool_R, tool_p = pose7_to_Rp(np.asarray(ep["ts_pose_fb_0"], dtype=np.float64))
@@ -132,7 +157,7 @@ def test_thin_roundtrip():
             "dn": np.zeros(len(robot_t), dtype=np.float32),
             "stiff": np.full(len(robot_t), 3000.0, dtype=np.float32),
         }
-        blob = np.load(THIN / "export/causal_e25" / ("episode_0.npz" if letter == "C" else "episode_1.npz"))
+        blob = np.load(thin / "export/causal_e25" / ("episode_0.npz" if letter == "C" else "episode_1.npz"))
         windows = np.asarray(blob["action_robot_idx"], dtype=np.int64)
         take = windows[np.linspace(0, len(windows) - 1, 8).astype(int)]
         for index in take:

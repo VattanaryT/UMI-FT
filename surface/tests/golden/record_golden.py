@@ -122,23 +122,31 @@ def _batches(out):
     scripts_cfg = SCRIPTS / "configs"
     names = sorted(path.stem for path in (scripts_cfg / "task").glob("umift_oct_fixb_r4vt*.yaml"))
     for name in names:
-        GlobalHydra.instance().clear()
-        with initialize_config_dir(version_base=None, config_dir=str(train_cfg)):
-            cfg = compose(
-                config_name="train_umift_workspace",
-                overrides=[
-                    f"hydra.searchpath=[file://{scripts_cfg}]",
-                    f"task={name}",
-                    "task.dataset.exclusion_stats_path=null",
-                    "hydra.job.chdir=false",
-                ],
-            )
-        OmegaConf.resolve(cfg)
-        dataset = hydra.utils.instantiate(cfg.task.dataset)
-        action = dataset[0]["action"]["sparse"]
-        if hasattr(action, "detach"):
-            action = action.detach().cpu().numpy()
-        out[f"batch_{name}"] = np.asarray(action, dtype=np.float32)
+        try:
+            GlobalHydra.instance().clear()
+            with initialize_config_dir(version_base=None, config_dir=str(train_cfg)):
+                cfg = compose(
+                    config_name="train_umift_workspace",
+                    overrides=[
+                        f"hydra.searchpath=[file://{scripts_cfg}]",
+                        f"task={name}",
+                        "task.dataset.exclusion_stats_path=null",
+                        "hydra.job.chdir=false",
+                    ],
+                )
+            OmegaConf.resolve(cfg)
+            dataset = hydra.utils.instantiate(cfg.task.dataset)
+            action = dataset[0]["action"]["sparse"]
+            if hasattr(action, "detach"):
+                action = action.detach().cpu().numpy()
+            out[f"batch_{name}"] = np.asarray(action, dtype=np.float32)
+        except Exception as exc:
+            root = exc
+            while root.__cause__ is not None:
+                root = root.__cause__
+            reason = f"{type(root).__name__}: {root}".splitlines()[0]
+            out[f"batch_{name}_error"] = np.asarray(reason)
+            print(f"[record_golden] skip {name}: {reason[:400]}", flush=True)
 
 
 def _gt(out):

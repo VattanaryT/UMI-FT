@@ -28,7 +28,7 @@ datasets:
     source_sessions: not stored in episode attrs
     field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
     field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
-    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
     normalizer:
     label_recipe: ACP stiffness 3000/200/2/8, pose_source tag_fixture_tcp, T265 lever y=-0.157
@@ -41,7 +41,7 @@ datasets:
     source_sessions: 50 of the 68 stringer_v3.5 episodes (october_episodes_only)
     field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
     field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
-    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
     normalizer: surface/datasets/assets/normalizers/oct_v35_h4s_r1rel_local_action_pose_normalizer_5dc6c3000974.pkl
     normalizer_sha: 5dc6c30009740ccab95f9a6c72920adb96f03ec42cadb4d7e3ec8f61e480fec7
@@ -60,7 +60,7 @@ datasets:
     field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
     smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_smooth_frames.npz
     smooth_frames_sha: b0758960ee4f831dc9e57fb2fa3c5bfcf24259de26ce0a88af586f17ab6f1879
-    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
     normalizer: surface/datasets/assets/normalizers/oct_v35_h4s_r1rel_local_v2_action_pose_normalizer_68f2db3362a2.pkl
     normalizer_sha: 68f2db3362a2ee382ca519aae8bc55d552aedbee544a4ee12068660f0ae1e5a7
@@ -134,7 +134,7 @@ datasets:
       - 2026-11-22-22.48.18
     field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
     field_sha: 671aebf7f8ea92beb88a51e0c62400891be59d8a8ba2facbef86aef7708c7de0
-    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
     normalizer:
     label_recipe: ACP stiffness 3000/200/2/8, pose_source tag_fixture_tcp, T265 lever y=-0.172. stringer_v4_ffsA_reviewed (54 episodes, FFS depth) was not used.
@@ -149,7 +149,7 @@ datasets:
     field_sha: 671aebf7f8ea92beb88a51e0c62400891be59d8a8ba2facbef86aef7708c7de0
     smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_smooth_frames.npz
     smooth_frames_sha: c1aacb7b935a102333e76c0bf4e156947e3cbe34dcc92aef260c667cff915da6
-    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
     normalizer: surface/datasets/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
     normalizer_sha: 3b4a0a0fe7468c1e63171dd59b865fb675366613c80c062747944cb68d3cf667
@@ -160,26 +160,30 @@ datasets:
     label_recipe: anchor sign rule on the v4 smooth sidecar, ACP stiffness and poses hardlinked, mold obs queried, carry frame
     built_by: uncommitted
 
+  - name: thin_heldout
+    path: /mnt/data/umidata/ft/vtevy/eval/thin_heldout
+    note: C_first and A_full replay zarrs plus export/causal_e25. Copied from the surface_frames leftover scripts tree. Source left in place.
+
 # Mold files launch.py loads. training_stringer.yaml is not edited.
 molds:
   - name: training_stringer
     status: superseded
-    path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/configs/molds/training_stringer.yaml
+    path: surface/configs/molds/training_stringer.yaml
     field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v3.5_fixb_odom_corr/shared/fixb_field.npz
     field_sha: f841837b937c1d2f0c6e80c1cf273f5d201ba72a89f7466f83199f7cf64664f2
-    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
     scan_ply: /mnt/data/boeing/scans/scan_20261011_161311/merged.ply
     note: superseded by training_stringer_v4. File left in place.
 
   - name: training_stringer_v4
     status: current
-    path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/UMIFT_Data/surface_frames_scripts/configs/molds/training_stringer_v4.yaml
+    path: surface/configs/molds/training_stringer_v4.yaml
     field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
     field_sha: 671aebf7f8ea92beb88a51e0c62400891be59d8a8ba2facbef86aef7708c7de0
     smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_smooth_frames.npz
     smooth_frames_sha: c1aacb7b935a102333e76c0bf4e156947e3cbe34dcc92aef260c667cff915da6
-    extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-retrain_v2/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
     extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
     scan_ply: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_mold_fixture.ply
     scan_ply_sha: 06db92c48ca6f5f77f75313648b1da3a63d5dda4df7387c5bddb49de56dc561b
