@@ -160,6 +160,10 @@ datasets:
     label_recipe: anchor sign rule on the v4 smooth sidecar, ACP stiffness and poses hardlinked, mold obs queried, carry frame
     built_by: uncommitted
 
+  - name: thin_heldout
+    path: /mnt/data/umidata/ft/vtevy/eval/thin_heldout
+    note: C_first and A_full replay zarrs plus export/causal_e25. Copied from the surface_frames leftover scripts tree. Source left in place.
+
 # Mold files launch.py loads. training_stringer.yaml is not edited.
 molds:
   - name: training_stringer
