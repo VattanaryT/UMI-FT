@@ -53,6 +53,11 @@ def _repo_path(token: str) -> Path | None:
     if token.startswith("/home/"):
         return None
     token = token.lstrip("/")
+    # A comment can end the path with a sentence period.
+    while token.endswith((".", ",", ";", ":")) and not token.endswith(
+        (".npz", ".pkl", ".yaml", ".yml", ".py", ".json", ".sh", ".md", ".sbatch")
+    ):
+        token = token[:-1]
     whole = ROOT / token
     if whole.exists():
         return whole
@@ -61,10 +66,15 @@ def _repo_path(token: str) -> Path | None:
         if at >= 0:
             token = token[at:]
             break
-    direct = ROOT / token
-    if direct.exists() or not token.startswith("assets/"):
-        return direct
-    return ROOT / "surface" / token
+    # ${SCRIPTS}/datasets/assets is cut at '{' so the token is datasets/assets.
+    # SCRIPTS is the surface package. Bare assets/ comments live under datasets/.
+    candidates = [ROOT / token, ROOT / "surface" / token]
+    if token.startswith("assets/"):
+        candidates.append(ROOT / "surface" / "datasets" / token)
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return candidates[-1]
 
 
 def test_repo_relative_paths_exist():
