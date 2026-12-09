@@ -12,4 +12,4 @@ dataset:
   _target_: surface.datasets.sv4b_lift_dataset.UmiFTDatasetSv4bLift
   lift_batch_fraction: 0.30
   dn_loss_weight: 4.0
-  extra_lift_index_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/UMIFT_Data/surface_frames_scripts/assets/indexes/lift_isolated_ends.npz
+  extra_lift_index_path: surface/datasets/assets/indexes/lift_isolated_ends.npz
