@@ -54,12 +54,23 @@ CKPT=$(get checkpoint_dir)
 OFFSET_M=$(get lateral_offset_m)
 OFFSET_P=$(get lateral_offset_prob)
 RUN_NAME=$(get run_name)
+LR=$(get lr)
+INIT_CKPT=$(get init_ckpt)
+WARMUP=$(get warmup_steps)
+VAL_RATIO=$(get val_ratio)
+MONITOR=$(get monitor)
+if [[ -z "${MONITOR}" ]]; then
+  MONITOR=val_loss
+fi
 
 test -f "${SIF}"
 test -d "${CODE}"
 test -d "${ZARR}"
 test -f "${LONG_DT}"
 test -f "${CODE}/surface/datasets/assets/normalizers/${NORM}"
+if [[ -n "${INIT_CKPT}" ]]; then
+  test -f "${INIT_CKPT}"
+fi
 mkdir -p "${CKPT}" /gscratch/scrubbed/vtevy/logs/fixb
 
 # Same directory on a resubmit of this commit, so latest.ckpt and wandb resume.
@@ -90,6 +101,28 @@ fi
 REL_ZARR=/data/$(basename "$(dirname "${ZARR}")")/acp_replay_buffer.zarr
 REL_LONG=/data/shared/$(basename "${LONG_DT}")
 
+EXTRA=()
+if [[ -n "${LR}" ]]; then
+  EXTRA+=("optimizer.lr=${LR}")
+fi
+if [[ -n "${INIT_CKPT}" ]]; then
+  EXTRA+=("training.init_ckpt=${INIT_CKPT}")
+fi
+if [[ -n "${WARMUP}" ]]; then
+  EXTRA+=("training.lr_warmup_steps=${WARMUP}")
+fi
+if [[ -n "${VAL_RATIO}" ]]; then
+  EXTRA+=("task.dataset.val_ratio=${VAL_RATIO}")
+  if [[ "${VAL_RATIO}" == "0" || "${VAL_RATIO}" == "0.0" ]]; then
+    EXTRA+=("val_dataloader.num_workers=0" "val_dataloader.persistent_workers=false")
+  fi
+fi
+if [[ "${MONITOR}" == "train_loss" ]]; then
+  CKPT_FMT='epoch={epoch:04d}-train_loss={train_loss:.3f}.ckpt'
+else
+  CKPT_FMT='epoch={epoch:04d}-val_loss={val_loss:.3f}.ckpt'
+fi
+
 apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
   accelerate launch --mixed_precision=bf16 --num-processes=1 \
     /opt/umift/PyriteML/train.py --config-name=train_umift_workspace \
@@ -115,10 +148,10 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     training.checkpoint_every=5 \
     training.log_gradient_norm=true \
     training.log_per_dim_action_loss=true \
-    checkpoint.topk.monitor_key=val_loss \
+    "checkpoint.topk.monitor_key=${MONITOR}" \
     checkpoint.topk.mode=min \
     "checkpoint.topk.k=${TOPK}" \
-    'checkpoint.topk.format_str="epoch={epoch:04d}-val_loss={val_loss:.3f}.ckpt"' \
+    "checkpoint.topk.format_str=\"${CKPT_FMT}\"" \
     checkpoint.save_last_ckpt=true \
     task.drop_depth_inputs=true \
     task.sparse_obs_rgb_down_sample_steps=4 \
@@ -140,4 +173,5 @@ apptainer exec "${APPTAINER_ARGS[@]}" "${SIF}" \
     "logging.name=${RUN_TITLE}" \
     "logging.group=${RUN_NAME}" \
     "logging.tags=[r1rel_local_v2,no_depth,l40s,e200,bs64,valtopk]" \
-    "hydra.run.dir=/checkpoints/${RUN_TITLE}"
+    "hydra.run.dir=/checkpoints/${RUN_TITLE}" \
+    "${EXTRA[@]}"

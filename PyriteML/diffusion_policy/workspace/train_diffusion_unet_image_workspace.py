@@ -152,9 +152,17 @@ class TrainDiffusionUnetImageWorkspace(BaseWorkspace):
         # resume training
         if cfg.training.resume:
             lastest_ckpt_path = self.get_checkpoint_path()
+            init_ckpt = cfg.training.get("init_ckpt", None)
             if lastest_ckpt_path.is_file():
                 accelerator.print(f"Resuming from checkpoint {lastest_ckpt_path}")
                 self.load_checkpoint(path=lastest_ckpt_path)
+            elif init_ckpt:
+                accelerator.print(f"Loading weights from {init_ckpt}")
+                self.load_checkpoint(
+                    path=init_ckpt,
+                    exclude_keys=["optimizer"],
+                    include_keys=(),
+                )
 
         # configure dataset
         dataset: BaseImageDataset

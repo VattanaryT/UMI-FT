@@ -176,6 +176,9 @@ training:
   seed: 42
   debug: False
   resume: True
+  # Weights-only start. Used when this run has no latest.ckpt yet.
+  # The optimizer is left at the new learning rate.
+  init_ckpt: null
   # optimization
   lr_scheduler: cosine
   lr_warmup_steps: 2000 # debug 2000
