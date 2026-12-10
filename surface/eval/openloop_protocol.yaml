@@ -1,37 +1,73 @@
 # Open-loop scoring lock. Change a scoring field only by bumping protocol_version.
-# run_openloop refuses to append when this body no longer matches rows of the same version.
-protocol_version: 1
+# run_openloop refuses to append when that version's body no longer matches its rows.
+# Version 1 stays the 2026-12-09 table. Version 2 is appended beside it.
+protocols:
+  - protocol_version: 1
 
-# Seed-42 validation episodes, written out. Do not recompute the split.
-eval_sets:
-  v5_val:
-    dataset: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
-    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
-    long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/shared/long_dt_v5.npz
-    episodes: [8, 12, 30, 41, 46, 53]
-  v4_val:
-    dataset: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
-    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
-    long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v4_fixb/episode_filter_v4.npz
-    episodes: [8, 12, 40, 46, 52]
+    # Seed-42 validation episodes, written out. Do not recompute the split.
+    eval_sets:
+      v5_val:
+        dataset: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+        field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+        long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/shared/long_dt_v5.npz
+        episodes: [8, 12, 30, 41, 46, 53]
+      v4_val:
+        dataset: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+        field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+        long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v4_fixb/episode_filter_v4.npz
+        episodes: [8, 12, 40, 46, 52]
 
-query_stride: 4
-contact_force_n: 8.0
+    query_stride: 4
+    contact_force_n: 8.0
 
-# The robot executes the first 6 steps of each chunk, then replans.
-# That is sparse_execution_horizon in the runner and EXEC_H in export_openloop.py.
-robot_executes: 6
+    # The robot executes the first 6 steps of each chunk, then replans.
+    # That is sparse_execution_horizon in the runner and EXEC_H in export_openloop.py.
+    robot_executes: 6
 
-# Contact metrics average every valid step of the predicted chunk (n_valid),
-# which is the 2026-12-09 table. They are not limited to the 6 executed steps.
-scored_steps: valid
+    # Contact metrics average every valid step of the predicted chunk (n_valid),
+    # which is the 2026-12-09 table. They are not limited to the 6 executed steps.
+    scored_steps: valid
 
-# Each checkpoint is unnormalized with the normalizer sha stored in that checkpoint.
-normalizer: checkpoint
+    # Each checkpoint is unnormalized with the normalizer sha stored in that checkpoint.
+    normalizer: checkpoint
 
-metrics:
-  xyz_mm: "sum of the x, y, and z contact MAEs, in mm"
-  rot_deg: "geodesic contact MAE of the relative command rotation, in degrees"
-  vt_mm: "sum of the contact MAEs of action columns 9, 10, and 11, in mm"
-  stiffness: "contact MAE of action column 18"
-  press_n: "contact MAE of k*||VT_xyz - nominal_xyz|| versus the label, in N"
+    metrics:
+      xyz_mm: "sum of the x, y, and z contact MAEs, in mm"
+      rot_deg: "geodesic contact MAE of the relative command rotation, in degrees"
+      vt_mm: "sum of the contact MAEs of action columns 9, 10, and 11, in mm"
+      stiffness: "contact MAE of action column 18"
+      press_n: "contact MAE of k*||VT_xyz - nominal_xyz|| versus the label, in N"
+
+  - protocol_version: 2
+
+    # Same episodes and contact rule as version 1. Each checkpoint gets two rows:
+    # the full chunk (eval set name unchanged) and the first robot_executes steps
+    # (eval set name with _exec6). The subtle stringer is not an eval set here:
+    # its field exists, and its zarr has no mold-frame labels.
+    eval_sets:
+      v5_val:
+        dataset: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+        field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+        long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/shared/long_dt_v5.npz
+        episodes: [8, 12, 30, 41, 46, 53]
+      v4_val:
+        dataset: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+        field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+        long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v4_fixb/episode_filter_v4.npz
+        episodes: [8, 12, 40, 46, 52]
+
+    query_stride: 4
+    contact_force_n: 8.0
+    robot_executes: 6
+
+    # valid: every step with index < n_valid. exec6: the first robot_executes of those.
+    scored_steps: both
+
+    normalizer: checkpoint
+
+    metrics:
+      xyz_mm: "sum of the x, y, and z contact MAEs, in mm"
+      rot_deg: "geodesic contact MAE of the relative command rotation, in degrees"
+      vt_mm: "sum of the contact MAEs of action columns 9, 10, and 11, in mm"
+      stiffness: "contact MAE of action column 18"
+      press_n: "contact MAE of k*||VT_xyz - nominal_xyz|| versus the label, in N"

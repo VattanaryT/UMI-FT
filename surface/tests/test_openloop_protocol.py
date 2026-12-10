@@ -10,8 +10,10 @@ from surface.eval.openloop_lib import protocol_contact_metrics
 from surface.eval.protocol import (
     ProtocolError,
     assert_can_append,
+    horizon_limits,
     load_protocol,
     protocol_sha,
+    read_results,
     score_episodes,
 )
 
@@ -71,8 +73,26 @@ def test_eval_set_change_requires_a_version_bump():
     assert_can_append(changed, [row], "/tmp/b.ckpt", "v5_val")
 
 
+def test_v1_hash_matches_the_existing_rows():
+    doc = load_protocol(version=1)
+    rows = [row for row in read_results() if row["protocol_version"] == "1"]
+    assert rows
+    assert rows[0]["protocol_sha256"] == protocol_sha(doc)
+    assert horizon_limits(doc) == [("valid", None)]
+
+
+def test_v2_scores_the_full_chunk_and_the_first_six_steps():
+    doc = load_protocol(version=2)
+    assert horizon_limits(doc) == [("valid", None), ("exec6", 6)]
+    full = score_episodes(ROOT / "v5_noaug_latest", doc, executed_steps=None)
+    head = score_episodes(ROOT / "v5_noaug_latest", doc, executed_steps=6)
+    assert full["n_contact"] == 28794
+    assert head["n_contact"] < full["n_contact"]
+    assert round(full["xyz_mm"], 2) == 61.21
+
+
 def test_v5_latest_matches_tonights_table():
-    doc = load_protocol()
+    doc = load_protocol(version=1)
     metrics = score_episodes(ROOT / "v5_noaug_latest", doc)
     assert metrics["n_contact"] == 28794
     assert round(metrics["xyz_mm"], 2) == 61.21

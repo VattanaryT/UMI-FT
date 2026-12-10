@@ -2,9 +2,10 @@
 
   python -m surface.eval.run_openloop --ckpt <path>
 
-Reuses surface.eval.export_openloop. Appends one results row per eval set.
-Refuses when the protocol file no longer matches existing rows of the same
-protocol_version.
+Reuses surface.eval.export_openloop. Appends one results row per eval set
+and horizon. Protocol v2 writes the full chunk and the first 6 executed
+steps. Refuses when the protocol file no longer matches existing rows of
+the same protocol_version.
 """
 
 from __future__ import annotations
@@ -19,12 +20,14 @@ from surface.eval.protocol import (
     NORMALIZER_DIR,
     RESULTS_PATH,
     ProtocolError,
+    append_results,
     assert_can_append,
+    eval_set_name,
     format_metrics,
+    horizon_limits,
     load_protocol,
     read_results,
     score_episodes,
-    write_results,
 )
 
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -139,14 +142,27 @@ def run(ckpt: Path, results: Path = RESULTS_PATH) -> list[dict]:
     doc = load_protocol()
     fields = ckpt_fields(ckpt)
     rows = read_results(results)
-    written = []
+    planned = []
     for name, spec in doc["eval_sets"].items():
-        digest = assert_can_append(doc, rows, str(ckpt), name)
+        for horizon, limit in horizon_limits(doc):
+            label = eval_set_name(name, horizon)
+            digest = assert_can_append(doc, rows, str(ckpt), label)
+            planned.append((name, spec, limit, label, digest))
+            rows.append({
+                "ckpt": str(ckpt),
+                "eval_set": label,
+                "protocol_version": str(doc["protocol_version"]),
+                "protocol_sha256": digest,
+            })
+    exported = set()
+    written = []
+    for name, spec, limit, label, digest in planned:
         out = EXPORT_ROOT / f"protocol_v{doc['protocol_version']}" / name / ckpt.name
-        if not (out / "report.json").is_file():
+        if name not in exported and not (out / "report.json").is_file():
             export_set(ckpt, spec, doc, out, fields)
-        metrics = format_metrics(score_episodes(out, doc))
-        row = {
+        exported.add(name)
+        metrics = format_metrics(score_episodes(out, doc, executed_steps=limit))
+        written.append({
             "ckpt": str(ckpt),
             "run_name": fields["run_name"],
             "epoch": fields["epoch"],
@@ -154,12 +170,10 @@ def run(ckpt: Path, results: Path = RESULTS_PATH) -> list[dict]:
             "git_commit": fields["git_commit"],
             "protocol_version": str(doc["protocol_version"]),
             "protocol_sha256": digest,
-            "eval_set": name,
+            "eval_set": label,
             **metrics,
-        }
-        rows.append(row)
-        written.append(row)
-    write_results(results, rows)
+        })
+    append_results(results, written)
     return written
 
 

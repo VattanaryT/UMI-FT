@@ -42,15 +42,39 @@ class ProtocolError(RuntimeError):
     pass
 
 
-def load_protocol(path: Path = PROTOCOL_PATH) -> dict:
-    doc = yaml.safe_load(path.read_text())
+def _check_protocol(doc: dict, path: Path) -> dict:
     if not isinstance(doc, dict) or "protocol_version" not in doc:
         raise ProtocolError(f"{path} has no protocol_version")
-    if doc.get("scored_steps") not in ("valid", "executed"):
-        raise ProtocolError("scored_steps must be valid or executed")
+    if doc.get("scored_steps") not in ("valid", "executed", "both"):
+        raise ProtocolError("scored_steps must be valid, executed, or both")
     if not doc.get("eval_sets"):
         raise ProtocolError("protocol has no eval sets")
     return doc
+
+
+def load_protocols(path: Path = PROTOCOL_PATH) -> list[dict]:
+    """Every protocol version in the lock file, oldest first."""
+    loaded = yaml.safe_load(path.read_text())
+    if isinstance(loaded, dict) and "protocols" in loaded:
+        docs = loaded["protocols"]
+    elif isinstance(loaded, dict):
+        docs = [loaded]
+    else:
+        raise ProtocolError(f"{path} is not a protocol document")
+    if not isinstance(docs, list) or not docs:
+        raise ProtocolError(f"{path} has no protocols")
+    return [_check_protocol(doc, path) for doc in docs]
+
+
+def load_protocol(path: Path = PROTOCOL_PATH, version: int | None = None) -> dict:
+    """One protocol body. version=None is the newest."""
+    docs = load_protocols(path)
+    if version is None:
+        return max(docs, key=lambda doc: int(doc["protocol_version"]))
+    for doc in docs:
+        if int(doc["protocol_version"]) == int(version):
+            return doc
+    raise ProtocolError(f"{path} has no protocol_version {version}")
 
 
 def protocol_sha(doc: dict) -> str:
@@ -64,7 +88,30 @@ def executed_limit(doc: dict) -> int | None:
     return None
 
 
-def score_episodes(directory: Path, doc: dict) -> dict:
+def horizon_limits(doc: dict) -> list[tuple[str, int | None]]:
+    """(horizon name, step cap). None caps at n_valid, which is the full chunk."""
+    mode = doc["scored_steps"]
+    if mode == "valid":
+        return [("valid", None)]
+    if mode == "executed":
+        return [("exec6", int(doc["robot_executes"]))]
+    if mode == "both":
+        return [("valid", None), ("exec6", int(doc["robot_executes"]))]
+    raise ProtocolError(f"unknown scored_steps {mode}")
+
+
+def eval_set_name(base: str, horizon: str) -> str:
+    if horizon == "valid":
+        return base
+    if horizon == "exec6":
+        return f"{base}_exec6"
+    raise ProtocolError(f"unknown horizon {horizon}")
+
+
+_FROM_PROTOCOL = object()
+
+
+def score_episodes(directory: Path, doc: dict, executed_steps=_FROM_PROTOCOL) -> dict:
     """Pool contact metrics across the episode npz files in one export."""
     paths = sorted(directory.glob("episode_*.npz"))
     if not paths:
@@ -76,13 +123,14 @@ def score_episodes(directory: Path, doc: dict) -> dict:
         label.append(np.asarray(blob["label_action"], dtype=np.float64))
         force.append(np.asarray(blob["force_n"], dtype=np.float64))
         n_valid.append(np.asarray(blob["n_valid"], dtype=np.int64))
+    limit = executed_limit(doc) if executed_steps is _FROM_PROTOCOL else executed_steps
     return protocol_contact_metrics(
         np.concatenate(pred, axis=0),
         np.concatenate(label, axis=0),
         np.concatenate(force, axis=0),
         np.concatenate(n_valid, axis=0),
         contact_n=float(doc["contact_force_n"]),
-        executed_steps=executed_limit(doc),
+        executed_steps=limit,
     )
 
 
@@ -120,6 +168,18 @@ def write_results(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\n")
         writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row[key] for key in COLUMNS})
+
+
+def append_results(path: Path, rows: list[dict]) -> None:
+    """Add rows. An existing file keeps its header and earlier lines."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = (not path.is_file()) or path.stat().st_size == 0
+    with path.open("a", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\n")
+        if new:
+            writer.writeheader()
         for row in rows:
             writer.writerow({key: row[key] for key in COLUMNS})
 
