@@ -119,6 +119,9 @@ def point_dataset(cfg, dataset_path: Path, normalizer: Path, out: Path, long_dt:
 
     node = cfg.task.dataset
     OmegaConf.set_struct(node, False)
+    target = str(node._target_)
+    if target.endswith("UmiFTDatasetR1RelLocal") and not target.startswith("surface."):
+        node._target_ = "surface.datasets.r1rel_local_dataset.UmiFTDatasetR1RelLocal"
     mask = LONG_DT if long_dt is None else Path(long_dt)
 
     def put(key, value):
@@ -201,7 +204,10 @@ def episode_arrays(zarr_path: Path, episode: int) -> dict:
     rgb_t = np.asarray(group["rgb_time_stamps_0"], dtype=np.float64).reshape(-1)
     wrench = np.asarray(group["wrench_left_0"], dtype=np.float64)
     wrench_t = np.asarray(group["wrench_time_stamps_0"], dtype=np.float64).reshape(-1)
-    bad = np.asarray(group["bad_span_0"], dtype=bool).reshape(-1)
+    if "bad_span_0" in group:
+        bad = np.asarray(group["bad_span_0"], dtype=bool).reshape(-1)
+    else:
+        bad = np.zeros(len(robot_t), dtype=bool)
     return {
         "R": R,
         "p": p,
@@ -440,8 +446,18 @@ def export_episode(policy, dataset, stock, device, runtime, episode, split, mode
     force_rows, bad_rows, long_rows = [], [], []
     n_valids, rgb_ids, seeds, qtimes = [], [], [], []
 
+    carry = getattr(dataset, "_R_at", None)
     for done, (idx, rgb_id) in enumerate(queries, start=1):
-        obs, action = dataset.sampler.sample_sequence(idx)
+        token = None
+        if carry is not None:
+            from surface.datasets.r1rel_local_convert import reset_query_carry, set_query_carry
+
+            token = set_query_carry(carry(int(episode), int(rgb_id)))
+        try:
+            obs, action = dataset.sampler.sample_sequence(idx)
+        finally:
+            if token is not None:
+                reset_query_carry(token)
         label = np.asarray(action["sparse"], dtype=np.float64)
         pred = predict_one(policy, obs, device, stock, model_key, rgb_id)
         if pred.shape != label.shape:
