@@ -106,7 +106,12 @@ if [[ -n "${LR}" ]]; then
   EXTRA+=("optimizer.lr=${LR}")
 fi
 if [[ -n "${INIT_CKPT}" ]]; then
-  EXTRA+=("training.init_ckpt=${INIT_CKPT}")
+  # Apptainer only sees the code, dataset, and checkpoint binds. A host
+  # /gscratch path is missing inside the container. Mount the file read-only.
+  INIT_DIR=$(dirname "${INIT_CKPT}")
+  INIT_BASE=$(basename "${INIT_CKPT}")
+  APPTAINER_ARGS+=(--bind "${INIT_DIR}:/init_ckpt:ro")
+  EXTRA+=("training.init_ckpt=/init_ckpt/${INIT_BASE}")
 fi
 if [[ -n "${WARMUP}" ]]; then
   EXTRA+=("training.lr_warmup_steps=${WARMUP}")
