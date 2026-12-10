@@ -1,0 +1,15 @@
+# v5 reviewed episodes, v4 field, v2 carry-frame recipe.
+# Augmentation is off here. The train yaml is what turns it on.
+defaults:
+  - umift_oct_fixb_r1rel_local_v2
+  - _self_
+
+name: V5-R1REL-LOCAL-V2
+
+dataset_path: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+
+dataset:
+  action_normalizer_path: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/surface/datasets/assets/normalizers/r1rel_local_v2_v5_action_pose_normalizer_c34474605266.pkl
+  action_normalizer_sha256: c344746052661e1fcd47bfc389389a2c79f44903d43dddc34a0eeaf7a660a32a
+  long_dt_mask_path: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/shared/long_dt_v5.npz
+  exclusion_stats_path: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_reviewed/exclusion_stats.json

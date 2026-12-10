@@ -1,0 +1,15 @@
+# v5 reviewed. Same recipe as r1rel_local_v2_noaug. Augmentation off.
+commit: uncommitted
+task: umift_oct_fixb_r1rel_local_v2_v5
+run_name: r1rel_local_v2_v5
+dataset_zarr: /gscratch/scrubbed/vtevy/umidata/stringer_v5_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+long_dt: /gscratch/scrubbed/vtevy/umidata/stringer_v5_fixb/shared/long_dt_v5.npz
+normalizer: surface/datasets/assets/normalizers/r1rel_local_v2_v5_action_pose_normalizer_c34474605266.pkl
+normalizer_sha256: c344746052661e1fcd47bfc389389a2c79f44903d43dddc34a0eeaf7a660a32a
+epochs: 200
+batch_size: 64
+topk: 2
+checkpoint_dir: /gscratch/scrubbed/vtevy/training_outputs/r1rel_local_v2_v5
+pull_dir: /mnt/data/umidata/ft/vtevy/training_outputs/r1rel_local_v2_v5
+lateral_offset_m: 0.01
+lateral_offset_prob: 0.0

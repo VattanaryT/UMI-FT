@@ -160,6 +160,26 @@ datasets:
     label_recipe: anchor sign rule on the v4 smooth sidecar, ACP stiffness and poses hardlinked, mold obs queried, carry frame
     built_by: uncommitted
 
+  - name: r1rel_local_v2_v5
+    version: v5
+    path: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+    episodes: 58
+    source_sessions: stringer_v5_reviewed, 58 episodes, source episode 38 dropped and the store renumbered 0-57
+    field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
+    field_sha: 671aebf7f8ea92beb88a51e0c62400891be59d8a8ba2facbef86aef7708c7de0
+    smooth_frames: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_smooth_frames.npz
+    smooth_frames_sha: c1aacb7b935a102333e76c0bf4e156947e3cbe34dcc92aef260c667cff915da6
+    extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+    extrinsics_sha: 16a383a06634dcd5c3daf858e6086ec0d695e666294b170182a25e596501f5f3
+    normalizer: surface/datasets/assets/normalizers/r1rel_local_v2_v5_action_pose_normalizer_c34474605266.pkl
+    normalizer_sha: c344746052661e1fcd47bfc389389a2c79f44903d43dddc34a0eeaf7a660a32a
+    long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/shared/long_dt_v5.npz
+    long_dt_sha: c02002c492bfe7a552a8a6665ba3c4dfd9e1297ce8b126e604ff7357d53e1a6f
+    episode_filter: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/shared/long_dt_v5.npz
+    episode_filter_sha: c02002c492bfe7a552a8a6665ba3c4dfd9e1297ce8b126e604ff7357d53e1a6f
+    label_recipe: v4 field and smooth sidecar, ACP stiffness and poses hardlinked from stringer_v5_reviewed, episode 40 span 65.8-66.1 s masked, speed and normal flips kept
+    built_by: uncommitted
+
   - name: thin_heldout
     path: /mnt/data/umidata/ft/vtevy/eval/thin_heldout
     note: C_first and A_full replay zarrs plus export/causal_e25. Copied from the surface_frames leftover scripts tree. Source left in place.
