@@ -13,6 +13,12 @@ from pathlib import Path
 from surface.datasets.fixb_dataset import UmiFTDatasetOctNorm
 from surface.datasets.fixb_r4vt_dataset import drop_excluded_queries
 
+# October v3.5 mask. A config that omits the path keeps this. v2 and v5 pass their own.
+V35_LONG_DT = (
+    "/mnt/data/umidata/ft/mold_aware_datasets/"
+    "stringer_v3.5_fixb_odom_corr/shared/long_dt_gt_100ms.npz"
+)
+
 
 class UmiFTDatasetR1RelFiltered(UmiFTDatasetOctNorm):
     """October r1rel. Bad spans and long waits are not sampled."""
@@ -24,7 +30,7 @@ class UmiFTDatasetR1RelFiltered(UmiFTDatasetOctNorm):
         action_normalizer_path: str,
         action_normalizer_sha256: str,
         action_normalizer_role: str,
-        long_dt_mask_path: str,
+        long_dt_mask_path: str = V35_LONG_DT,
         exclude_episodes=(),
         exclusion_stats_path: str | None = None,
         pose_jump_flag_path: str | None = None,
