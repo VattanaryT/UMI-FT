@@ -24,15 +24,18 @@ intermediate_umi_output_gripper_test/
 intermediate_umi_output_before_detect_acuro/
 intermediate_umi_output/
 figs/
-# eval outputs stay local. The scripts are tracked.
+# Generated eval outputs stay local. Protocol, code, and docs are tracked.
 # Upstream scripts still write into the old eval directory.
 surface/eval/**
 !surface/eval/**/
-!surface/eval/*.py
-!surface/eval/**/__init__.py
-# The scoring lock and its results table are versioned. Other eval outputs stay local.
-!surface/eval/openloop_protocol.yaml
+!surface/eval/**/*.py
+!surface/eval/**/*.yaml
+!surface/eval/**/*.md
+# Versioned result tables. Other files under results/ stay local.
+surface/eval/results/**
+!surface/eval/results/
 !surface/eval/results/openloop.csv
+!surface/eval/results/rollout.csv
 
 # closed-loop sim traces. The *.py files stay tracked.
 surface/sim/spring_plant/out/
