@@ -1,6 +1,7 @@
 """Mold calibration check: pose conversion, thresholds, offset summary."""
 
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ from surface.eval.mold_calib_check import (
     refuse_protected_extrinsics,
     measure_contact,
     nudge_fixture_transform,
+    nudged_extrinsics_path,
     normal_error_deg,
     point_passed,
     pose7_base_to_fixture,
@@ -265,6 +267,30 @@ def test_fit_refuses_the_orange_yaml_name():
     except RuntimeError:
         return
     raise AssertionError("orange yaml was accepted")
+
+
+def test_fit_refuses_blue_eye():
+    try:
+        refuse_protected_extrinsics(
+            Path("/tmp/layup_workcell_extrinsics_20261202_blue_eye.yaml")
+        )
+    except RuntimeError:
+        return
+    raise AssertionError("blue_eye yaml was accepted")
+
+
+def test_nudge_save_is_timestamped_and_refuses_an_existing_file(tmp_path):
+    when = datetime(2026, 12, 11, 9, 4, 5)
+    path = nudged_extrinsics_path(tmp_path, when)
+    assert path.name == "layup_workcell_extrinsics_20261211_090405.yaml"
+    assert "blue_eye" not in path.name
+    path.write_text("already\n")
+    try:
+        nudged_extrinsics_path(tmp_path, when)
+    except RuntimeError as exc:
+        assert "overwrite" in str(exc)
+        return
+    raise AssertionError("existing nudge yaml was accepted")
 
 
 def test_measure_contact_uses_fill_obs_raw_on_the_fixture_pose():

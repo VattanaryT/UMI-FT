@@ -84,6 +84,7 @@ PROTECTED_EXTRINSICS_NAMES = frozenset(
         "layup_workcell_extrinsics_20261116_orange.yaml",
         "layup_workcell_extrinsics_20261116_manual.yaml",
         "layup_workcell_extrinsics_20261116_approx.yaml",
+        "layup_workcell_extrinsics_20261202_blue_eye.yaml",
     }
 )
 
@@ -93,6 +94,17 @@ def refuse_protected_extrinsics(path: Path) -> None:
     path = Path(path)
     if path.name in PROTECTED_EXTRINSICS_NAMES:
         raise RuntimeError(f"refusing to write {path.name}; choose a new filename")
+
+
+def nudged_extrinsics_path(directory: Path, when: datetime) -> Path:
+    """One new yaml for a slider nudge. Never blue_eye, and never an existing file."""
+    directory = Path(directory)
+    name = f"layup_workcell_extrinsics_{when.strftime('%Y%m%d_%H%M%S')}.yaml"
+    path = directory / name
+    refuse_protected_extrinsics(path)
+    if path.exists():
+        raise RuntimeError(f"refusing to overwrite {path}")
+    return path
 
 
 def ensure_tcp_record(path: Path) -> Path:

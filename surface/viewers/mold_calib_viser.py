@@ -54,6 +54,7 @@ from surface.eval.mold_calib_check import (
     format_tcp_save,
     expected_xyz,
     nudge_fixture_transform,
+    nudged_extrinsics_path,
     fit_rigid_offset,
     load_points,
     measure_contact,
@@ -610,7 +611,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     T0 = np.array(extrinsics.T_fixture_from_right_base, dtype=np.float64, copy=True)
     nudge_center = np.asarray(runtime.field.vertices, dtype=np.float64).mean(axis=0)
     frame_T = {"T": T0.copy()}
-    eye_path = Path(extrinsics.path).resolve().parent / "layup_workcell_extrinsics_20261202_blue_eye.yaml"
     recorded_handles: list = []
 
     def recorded_rows() -> list[dict]:
@@ -676,17 +676,19 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     @save_eye.on_click
     def _save_eye(_event) -> None:
-        target = eye_path.resolve()
-        if target == Path(extrinsics.path).resolve():
-            print(f"refusing to overwrite the loaded yaml {target}")
+        try:
+            target = nudged_extrinsics_path(Path(extrinsics.path).resolve().parent, datetime.now())
+        except RuntimeError as exc:
+            print(exc)
             return
         note = (
-            f"# Blue mold extrinsics, manual nudge {datetime.now().strftime('%Y-%m-%d %H:%M')}.\n"
+            f"# Nudged extrinsics {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}.\n"
             f"# Parent: {extrinsics.path}\n"
             f"# Slider offsets in the fixture frame, after yaw about the mesh centroid.\n"
             f"# translation mm: {nudge_x.value:+.1f} {nudge_y.value:+.1f} {nudge_z.value:+.1f}\n"
             f"# yaw about fixture +Y deg: {nudge_yaw.value:+.1f}\n"
             f"# yaw center m: {nudge_center[0]:.6f} {nudge_center[1]:.6f} {nudge_center[2]:.6f}\n"
+            "# Does not replace layup_workcell_extrinsics_20261202_blue_eye.yaml.\n"
             "# Orange and training-mold yamls are not modified.\n"
             "# Convention: column vectors, v_a = T_a<-b @ v_b; units in meters.\n"
         )
