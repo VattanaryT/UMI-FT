@@ -30,6 +30,9 @@ surface/eval/**
 !surface/eval/**/
 !surface/eval/*.py
 !surface/eval/**/__init__.py
+# The scoring lock and its results table are versioned. Other eval outputs stay local.
+!surface/eval/openloop_protocol.yaml
+!surface/eval/results/openloop.csv
 
 # closed-loop sim traces. The *.py files stay tracked.
 surface/sim/spring_plant/out/

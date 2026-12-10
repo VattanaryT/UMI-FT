@@ -341,3 +341,51 @@ def r4vt_action_row(v_par, delta_n, delta_r_rot6d, stiffness=0.0) -> np.ndarray:
 
 def rot6d_of_rotation(R: np.ndarray) -> np.ndarray:
     return so3_to_rot6d_rows(np.asarray(R, dtype=np.float64).reshape(1, 3, 3))[0]
+
+
+def protocol_contact_metrics(
+    pred,
+    label,
+    force_n,
+    n_valid,
+    contact_n: float = CONTACT_N,
+    executed_steps: int | None = None,
+) -> dict:
+    """Contact metrics for one export blob. pred and label are (Q, H, 21).
+
+    Steps with an index below n_valid are real targets. executed_steps, when
+    set, keeps only the first that many of those, which is what the robot runs.
+    xyz is the sum of the x, y, and z MAEs. VT is the sum of columns 9–11.
+    Press is k * ||VT_xyz - nominal_xyz||, stiffness times that offset length.
+    """
+    pred = np.asarray(pred, dtype=np.float64)
+    label = np.asarray(label, dtype=np.float64)
+    force_n = np.asarray(force_n, dtype=np.float64)
+    n_valid = np.asarray(n_valid, dtype=np.int64).reshape(-1)
+    step = np.arange(pred.shape[1])[None, :]
+    take = step < n_valid[:, None]
+    if executed_steps is not None:
+        take = take & (step < int(executed_steps))
+    take = take & (force_n > float(contact_n))
+    if not np.any(take):
+        raise ValueError("contact mask is empty")
+
+    def mae(err) -> float:
+        return float(np.mean(np.abs(np.asarray(err, dtype=np.float64)[take])))
+
+    xyz_mm = 1000.0 * (mae(pred[..., 0] - label[..., 0]) + mae(pred[..., 1] - label[..., 1]) + mae(pred[..., 2] - label[..., 2]))
+    rot = relative_command_rot_deg(pred, label)
+    vt_mm = 1000.0 * (mae(pred[..., 9] - label[..., 9]) + mae(pred[..., 10] - label[..., 10]) + mae(pred[..., 11] - label[..., 11]))
+
+    def press(action):
+        offset = action[..., 9:12] - action[..., 0:3]
+        return action[..., 18] * np.linalg.norm(offset, axis=-1)
+
+    return {
+        "n_contact": int(np.sum(take)),
+        "xyz_mm": xyz_mm,
+        "rot_deg": mae(rot),
+        "vt_mm": vt_mm,
+        "stiffness": mae(pred[..., 18] - label[..., 18]),
+        "press_n": mae(press(pred) - press(label)),
+    }
