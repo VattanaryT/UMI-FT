@@ -215,6 +215,17 @@ def test_augmented_sample_matches_in_the_carry_world_frame():
     )
 
 
+def test_long_dt_path_defaults_to_v35():
+    import inspect
+
+    from surface.datasets.fixb_r1rel_dataset import V35_LONG_DT
+
+    params = inspect.signature(UmiFTDatasetR1RelLocal.__init__).parameters
+    assert params["long_dt_mask_path"].default == V35_LONG_DT
+    assert "v3.5" in params["long_dt_mask_path"].default
+    assert params["exclusion_stats_path"].default is None
+
+
 def test_lowpass_shrinks_a_fast_lateral_channel():
     step = np.linspace(0.0, 4.0, 64, dtype=np.float32)
     action = np.zeros((64, 21), dtype=np.float32)

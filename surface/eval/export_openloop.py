@@ -114,11 +114,12 @@ def load_policy(ckpt: Path, device_name: str):
     return policy, cfg, stock, device
 
 
-def point_dataset(cfg, dataset_path: Path, normalizer: Path, out: Path):
+def point_dataset(cfg, dataset_path: Path, normalizer: Path, out: Path, long_dt: Path | None = None):
     from omegaconf import OmegaConf
 
     node = cfg.task.dataset
     OmegaConf.set_struct(node, False)
+    mask = LONG_DT if long_dt is None else Path(long_dt)
 
     def put(key, value):
         if key in node:
@@ -126,7 +127,7 @@ def point_dataset(cfg, dataset_path: Path, normalizer: Path, out: Path):
 
     node.dataset_path = str(dataset_path)
     node.action_normalizer_path = str(normalizer)
-    put("long_dt_mask_path", str(LONG_DT))
+    put("long_dt_mask_path", str(mask))
     put("exclusion_stats_path", str(out / "exclusion_stats.json"))
     put("pose_jump_flag_path", None)
     put("filter_stats_path", None)
@@ -596,6 +597,12 @@ def main(argv=None) -> int:
     parser.add_argument("--dataset", type=Path, default=None)
     parser.add_argument("--normalizer", type=Path, default=None)
     parser.add_argument(
+        "--long-dt",
+        type=Path,
+        default=LONG_DT,
+        help="Query mask. Default is the v3.5 long-dt file. v2 configs that omit this stay on that file.",
+    )
+    parser.add_argument(
         "--field",
         type=Path,
         default=None,
@@ -630,7 +637,8 @@ def main(argv=None) -> int:
         dataset_path = args.dataset or R1REL_ZARR
         normalizer = args.normalizer or R1REL_NORMALIZER
     field_npz = (args.field or FIELD_NPZ).resolve()
-    for path in (dataset_path, normalizer, field_npz, LONG_DT):
+    long_dt = args.long_dt.resolve()
+    for path in (dataset_path, normalizer, field_npz, long_dt):
         if not path.exists():
             raise SystemExit(f"missing {path}")
 
@@ -665,7 +673,7 @@ def main(argv=None) -> int:
         "normalizer": str(normalizer),
         "normalizer_sha256": sha256_file(normalizer),
         "field": str(field_npz),
-        "long_dt": str(LONG_DT),
+        "long_dt": str(long_dt),
         "contact_n": ol.CONTACT_N,
     }
     (out / "settings.json").write_text(json.dumps(settings, indent=2))
@@ -675,7 +683,7 @@ def main(argv=None) -> int:
     from surface.policy.drop_depth_inputs import apply_drop_depth_inputs
 
     apply_drop_depth_inputs(cfg)
-    point_dataset(cfg, dataset_path, normalizer, out)
+    point_dataset(cfg, dataset_path, normalizer, out, long_dt)
     print(f"building dataset {dataset_path}", flush=True)
     train_ds, val_ds = build_datasets(cfg)
     if args.all_train:
@@ -707,7 +715,7 @@ def main(argv=None) -> int:
     else:
         field = FixBMoldField(field_npz)
     print(f"field {type(field).__name__} {field_npz}", flush=True)
-    long_sets = long_dt_sets(LONG_DT)
+    long_sets = long_dt_sets(long_dt)
     report_eps = []
     for episode, hinted in chosen:
         split = hinted

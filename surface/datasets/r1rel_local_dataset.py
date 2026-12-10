@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import zarr
 
-from surface.datasets.fixb_r1rel_dataset import UmiFTDatasetR1RelFiltered
+from surface.datasets.fixb_r1rel_dataset import UmiFTDatasetR1RelFiltered, V35_LONG_DT
 from surface.datasets.r1rel_local_convert import (
     action_local,
     obs_local,
@@ -72,6 +72,8 @@ class UmiFTDatasetR1RelLocal(UmiFTDatasetR1RelFiltered):
         dataset_path: str,
         lateral_offset_m: float = 0.0,
         lateral_offset_prob: float = 0.0,
+        long_dt_mask_path: str = V35_LONG_DT,
+        exclusion_stats_path: str | None = None,
         **kwargs,
     ):
         self.lateral_offset_m = float(lateral_offset_m)
@@ -80,7 +82,13 @@ class UmiFTDatasetR1RelLocal(UmiFTDatasetR1RelFiltered):
         self._rng = None
         # October r1rel stops at episode 49. v4 continues past that.
         self._max_episode = 10**6
-        super().__init__(shape_meta=shape_meta, dataset_path=dataset_path, **kwargs)
+        super().__init__(
+            shape_meta=shape_meta,
+            dataset_path=dataset_path,
+            long_dt_mask_path=long_dt_mask_path,
+            exclusion_stats_path=exclusion_stats_path,
+            **kwargs,
+        )
         root = zarr.open(dataset_path, "r")
         self._carry = {}
         for key in root["data"].keys():
