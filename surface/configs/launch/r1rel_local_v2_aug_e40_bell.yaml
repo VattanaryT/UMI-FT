@@ -1,0 +1,6 @@
+# v2 aug epoch 40 on the bell stringer, v4 field.
+extends: base.yaml
+mold: training_stringer_v4
+checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2_aug/epoch=0040-val_loss=0.031.ckpt
+follow_omega_deg_s: null
+start_pose: surface/configs/start_poses/bell_stringer.yaml

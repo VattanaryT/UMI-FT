@@ -1,0 +1,5 @@
+# v1 latest_e200 on the bell stringer. Field is the v3.5 mesh this checkpoint trained on.
+extends: base.yaml
+mold: training_stringer
+checkpoint: /mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r1rel_local/latest_e200.ckpt
+start_pose: surface/configs/start_poses/bell_stringer.yaml

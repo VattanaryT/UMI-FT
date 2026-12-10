@@ -1,0 +1,6 @@
+# v2 noaug latest on the subtle stringer. Subtle field and blue_eye extrinsics.
+extends: base.yaml
+mold: subtle_stringer
+checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2/latest.ckpt
+follow_omega_deg_s: null
+start_pose: surface/configs/start_poses/subtle_stringer.yaml

@@ -1,0 +1,6 @@
+# v2 aug latest on the bell stringer, v4 field.
+extends: base.yaml
+mold: training_stringer_v4
+checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2_aug/latest.ckpt
+follow_omega_deg_s: null
+start_pose: surface/configs/start_poses/bell_stringer.yaml

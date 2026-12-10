@@ -55,6 +55,8 @@ _SCHEMA = {
     "ensemble_decay_m": "???",
     "slow_down_factor": "???",
     "log_dir": None,
+    # Path to a pose7 yaml. Omitted on older launches. pose7 may be null until taught.
+    "start_pose": None,
 }
 _MODES = ("r1rel_local", "v4")
 _R1REL_ONLY = ("follow_seed_tcp", "follow_jump_guard", "packer_incremental")
@@ -148,7 +150,36 @@ def resolve(path: str | Path) -> dict:
     data["extrinsics"] = _abs(mold["extrinsics"])
     data["scan_ply"] = scan
     data["log_dir"] = _rollout_dir(data.get("log_dir"), path)
+    pose_path, pose7 = _start_pose(data.get("start_pose"))
+    data["start_pose"] = pose_path
+    data["start_pose7"] = pose7
     return data
+
+
+def _start_pose(raw):
+    """Return (absolute path or None, pose7 or None).
+
+    A missing file raises. pose7: null is the untaught placeholder and does not raise.
+    """
+    if raw is None or raw == "":
+        return None, None
+    path = Path(str(raw))
+    if not path.is_file():
+        alt = REPO / path
+        if alt.is_file():
+            path = alt
+    if not path.is_file():
+        raise RuntimeError(f"start_pose file missing: {raw}")
+    body = _as_dict(path)
+    if "pose7" not in body:
+        raise RuntimeError(f"{path} missing pose7")
+    pose = body["pose7"]
+    if pose is None:
+        return str(path), None
+    values = [float(v) for v in pose]
+    if len(values) != 7:
+        raise RuntimeError(f"{path} pose7 has {len(values)} values, need 7")
+    return str(path), values
 
 
 def _rollout_dir(raw, launch_path: Path) -> str:

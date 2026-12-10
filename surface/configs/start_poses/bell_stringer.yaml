@@ -1,0 +1,4 @@
+# Bell stringer, the training mold. Fill after teaching.
+# pose7 = [x, y, z, qw, qx, qy, qz] in the fixture frame.
+# Leave null until taught. The runner does not jog to this pose.
+pose7: null

@@ -100,6 +100,70 @@ def test_log_dir_defaults_under_vtevy_rollouts(tmp_path):
     assert launch.resolve(path)["log_dir"] == "/tmp/umift-log-test"
 
 
+V4_FIELD = (
+    "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz"
+)
+SUBTLE_FIELD = (
+    "/mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124/"
+    "field_pca_r020/fixb_field.npz"
+)
+V1_CKPT = (
+    "/mnt/data/umidata/ft/training_outputs/oct_v35_h4s_r1rel_local/latest_e200.ckpt"
+)
+V2_NOAUG = "/mnt/data/umidata/ft/training_outputs/r1rel_local_v2/latest.ckpt"
+V2_AUG = "/mnt/data/umidata/ft/training_outputs/r1rel_local_v2_aug/latest.ckpt"
+V2_AUG_E40 = (
+    "/mnt/data/umidata/ft/training_outputs/r1rel_local_v2_aug/"
+    "epoch=0040-val_loss=0.031.ckpt"
+)
+
+
+def test_dec01_still_has_no_start_pose():
+    cfg = launch.resolve(DEC01)
+    assert cfg["start_pose"] is None
+    assert cfg["start_pose7"] is None
+
+
+def test_bell_launches_use_the_trained_field():
+    launch_dir = SCRIPTS / "configs" / "launch"
+    v1 = launch.resolve(launch_dir / "r1rel_local_v1_bell.yaml")
+    noaug = launch.resolve(launch_dir / "r1rel_local_v2_noaug_bell.yaml")
+    aug = launch.resolve(launch_dir / "r1rel_local_v2_aug_bell.yaml")
+    e40 = launch.resolve(launch_dir / "r1rel_local_v2_aug_e40_bell.yaml")
+    assert v1["checkpoint"] == V1_CKPT
+    assert v1["field"] == TRAIN_FIELD
+    assert v1["mold_name"] == "training_stringer"
+    assert noaug["checkpoint"] == V2_NOAUG
+    assert aug["checkpoint"] == V2_AUG
+    assert e40["checkpoint"] == V2_AUG_E40
+    for cfg in (noaug, aug, e40):
+        assert cfg["field"] == V4_FIELD
+        assert cfg["mold_name"] == "training_stringer_v4"
+        assert cfg["follow_omega_deg_s"] is None
+    for cfg in (v1, noaug, aug, e40):
+        assert cfg["start_pose7"] is None
+        assert cfg["start_pose"].endswith("start_poses/bell_stringer.yaml")
+
+
+def test_subtle_launches_use_the_blue_field():
+    launch_dir = SCRIPTS / "configs" / "launch"
+    rows = {
+        "r1rel_local_v1_subtle.yaml": V1_CKPT,
+        "r1rel_local_v2_noaug_subtle.yaml": V2_NOAUG,
+        "r1rel_local_v2_aug_e40_subtle.yaml": V2_AUG_E40,
+    }
+    for name, ckpt in rows.items():
+        cfg = launch.resolve(launch_dir / name)
+        assert cfg["checkpoint"] == ckpt
+        assert cfg["field"] == SUBTLE_FIELD
+        assert cfg["mold_name"] == "subtle_stringer"
+        assert cfg["extrinsics"].endswith(
+            "layup_workcell_extrinsics_20261202_blue_eye.yaml"
+        )
+        assert cfg["start_pose7"] is None
+        assert cfg["start_pose"].endswith("start_poses/subtle_stringer.yaml")
+
+
 def test_dec01_values_and_field():
     cfg = launch.resolve(DEC01)
     assert cfg["field"] == TRAIN_FIELD
