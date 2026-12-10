@@ -29,7 +29,7 @@ from surface.datasets.r1rel_local_dataset import UmiFTDatasetR1RelLocal
 
 ROOT = Path(__file__).resolve().parents[2]
 TRAIN_CFG = ROOT / "PyriteML" / "diffusion_policy" / "config"
-SCRIPTS_CFG = Path(__file__).resolve().parent / "config"
+SCRIPTS_CFG = Path(__file__).resolve().parents[1] / "configs"
 ASSETS = Path(__file__).resolve().parent / "assets" / "normalizers"
 ZARR = (
     "/mnt/data/umidata/ft/mold_aware_datasets/"
