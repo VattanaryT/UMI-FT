@@ -15,6 +15,8 @@ venv and a keyence helper process for RTDE.
   export PYTHONPATH="$PWD:$PWD/surface:$PWD/PyriteConfig:$PYTHONPATH"
   python surface/backends/hardware/touch_check.py --dry-run --arm
   python surface/backends/hardware/touch_check.py --run
+
+--field and --extrinsics default to the v4 field and the October extrinsics.
 """
 
 from __future__ import annotations
@@ -541,28 +543,52 @@ def run_touches(plans, vertices, normals, T_fixture_from_base, server, tcp, stop
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--run", action="store_true")
     parser.add_argument("--arm", action="store_true", help="Stream the TCP. Dry-run still does not move.")
     parser.add_argument("--stop-n", type=float, default=STOP_N, help="Stop the descent when |ΔF·n| exceeds this.")
-    args = parser.parse_args(argv)
+    parser.add_argument("--field", type=Path, default=FIELD, help="Mold field npz. Default is the v4 field.")
+    parser.add_argument(
+        "--extrinsics",
+        type=Path,
+        default=OCTOBER,
+        help="Workcell extrinsics yaml. Default is the October file.",
+    )
+    return parser
+
+
+def resolve_input(path: Path) -> Path:
+    path = Path(path)
+    if path.is_file():
+        return path
+    alt = _REPO / path
+    if alt.is_file():
+        return alt
+    raise FileNotFoundError(path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     _self_check()
-    if not OCTOBER.is_file():
-        print(f"October extrinsics missing: {OCTOBER}", file=sys.stderr)
+    try:
+        field_path = resolve_input(args.field)
+        extrinsics_path = resolve_input(args.extrinsics)
+    except FileNotFoundError as exc:
+        print(f"missing: {exc}", file=sys.stderr)
         return 1
-    extrinsics = load_workcell_extrinsics(str(OCTOBER))
-    vertices, normals, frames = load_surface()
+    extrinsics = load_workcell_extrinsics(str(extrinsics_path))
+    vertices, normals, frames = load_surface(field_path)
     plans = plan_touches(vertices, normals, frames, extrinsics.T_right_base_from_fixture)
-    print(f"field: {FIELD}")
+    print(f"field: {field_path}")
     print(f"extrinsics: {extrinsics.path}")
     _print_plans(plans)
     try:
-        server, tcp = open_viewer(plans, FIELD, extrinsics.T_right_base_from_fixture)
+        server, tcp = open_viewer(plans, field_path, extrinsics.T_right_base_from_fixture)
         if args.dry_run:
-            return show(server, tcp, plans, FIELD, extrinsics.T_right_base_from_fixture, args.arm)
+            return show(server, tcp, plans, field_path, extrinsics.T_right_base_from_fixture, args.arm)
         return run_touches(
             plans, vertices, normals, extrinsics.T_fixture_from_right_base, server, tcp, args.stop_n,
         )
