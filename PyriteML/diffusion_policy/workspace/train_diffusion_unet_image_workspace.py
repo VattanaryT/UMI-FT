@@ -189,7 +189,11 @@ class TrainDiffusionUnetImageWorkspace(BaseWorkspace):
 
         # configure validation dataset
         val_dataset = dataset.get_validation_dataset()
-        val_dataloader = DataLoader(val_dataset, **cfg.val_dataloader)
+        # val_ratio 0 leaves this empty. RandomSampler rejects num_samples=0.
+        if len(val_dataset) == 0:
+            val_dataloader = []
+        else:
+            val_dataloader = DataLoader(val_dataset, **cfg.val_dataloader)
         print(
             "train dataset:", len(dataset), "train dataloader:", len(train_dataloader)
         )
