@@ -40,10 +40,10 @@ protocols:
 
   - protocol_version: 2
 
-    # Same episodes and contact rule as version 1. Each checkpoint gets two rows:
-    # the full chunk (eval set name unchanged) and the first robot_executes steps
-    # (eval set name with _exec6). The subtle stringer is not an eval set here:
-    # its field exists, and its zarr has no mold-frame labels.
+    # Same episodes and contact rule as version 1, plus the subtle held-out mold.
+    # Each checkpoint gets two rows per eval set: the full chunk (eval set name
+    # unchanged) and the first robot_executes steps (name with _exec6).
+    # subtle_heldout is all 6 blue episodes. It is not pooled with v4 or v5.
     eval_sets:
       v5_val:
         dataset: /mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
@@ -55,6 +55,11 @@ protocols:
         field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
         long_dt: /mnt/data/umidata/ft/vtevy/datasets/stringer_v4_fixb/episode_filter_v4.npz
         episodes: [8, 12, 40, 46, 52]
+      subtle_heldout:
+        dataset: /mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+        field: /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124/field_pca_r020/fixb_field.npz
+        long_dt: /mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/shared/long_dt_subtle.npz
+        episodes: [0, 1, 2, 3, 4, 5]
 
     query_stride: 4
     contact_force_n: 8.0

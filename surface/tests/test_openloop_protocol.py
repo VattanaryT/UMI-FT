@@ -81,6 +81,14 @@ def test_v1_hash_matches_the_existing_rows():
     assert horizon_limits(doc) == [("valid", None)]
 
 
+def test_subtle_heldout_is_a_version_2_eval_set():
+    v1 = load_protocol(version=1)
+    v2 = load_protocol(version=2)
+    assert "subtle_heldout" not in v1["eval_sets"]
+    episodes = v2["eval_sets"]["subtle_heldout"]["episodes"]
+    assert episodes == [0, 1, 2, 3, 4, 5]
+
+
 def test_v2_scores_the_full_chunk_and_the_first_six_steps():
     doc = load_protocol(version=2)
     assert horizon_limits(doc) == [("valid", None), ("exec6", 6)]

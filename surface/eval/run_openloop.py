@@ -53,7 +53,7 @@ def ckpt_fields(path: Path) -> dict:
     normalizer_sha = ""
     sha_at = text.find("action_normalizer_sha256")
     if sha_at >= 0:
-        found = _SHA.search(text[sha_at : sha_at + 200])
+        found = _SHA.search(text[sha_at : sha_at + 800])
         if found:
             normalizer_sha = found.group(0)
     epoch = epoch_from_name(path)
@@ -135,15 +135,21 @@ def export_set(ckpt: Path, spec: dict, doc: dict, out: Path, fields: dict) -> No
         raise ProtocolError(f"export_openloop exited {code}")
 
 
-def run(ckpt: Path, results: Path = RESULTS_PATH) -> list[dict]:
+def run(ckpt: Path, results: Path = RESULTS_PATH, eval_sets: list[str] | None = None) -> list[dict]:
     ckpt = ckpt.resolve()
     if not ckpt.is_file():
         raise ProtocolError(f"missing checkpoint {ckpt}")
     doc = load_protocol()
     fields = ckpt_fields(ckpt)
     rows = read_results(results)
+    selected = doc["eval_sets"].items()
+    if eval_sets:
+        unknown = [name for name in eval_sets if name not in doc["eval_sets"]]
+        if unknown:
+            raise ProtocolError(f"unknown eval set {unknown}")
+        selected = [(name, doc["eval_sets"][name]) for name in eval_sets]
     planned = []
-    for name, spec in doc["eval_sets"].items():
+    for name, spec in selected:
         for horizon, limit in horizon_limits(doc):
             label = eval_set_name(name, horizon)
             digest = assert_can_append(doc, rows, str(ckpt), label)
@@ -157,7 +163,7 @@ def run(ckpt: Path, results: Path = RESULTS_PATH) -> list[dict]:
     exported = set()
     written = []
     for name, spec, limit, label, digest in planned:
-        out = EXPORT_ROOT / f"protocol_v{doc['protocol_version']}" / name / ckpt.name
+        out = EXPORT_ROOT / f"protocol_v{doc['protocol_version']}" / name / ckpt.parent.name / ckpt.name
         if name not in exported and not (out / "report.json").is_file():
             export_set(ckpt, spec, doc, out, fields)
         exported.add(name)
@@ -181,9 +187,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ckpt", type=Path, required=True)
     parser.add_argument("--results", type=Path, default=RESULTS_PATH)
+    parser.add_argument("--eval-set", action="append", default=None)
     args = parser.parse_args(argv)
     try:
-        written = run(args.ckpt, args.results)
+        written = run(args.ckpt, args.results, eval_sets=args.eval_set)
     except ProtocolError as exc:
         raise SystemExit(str(exc)) from exc
     for row in written:
