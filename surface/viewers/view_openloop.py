@@ -37,6 +37,9 @@ PATH_CAP = 700
 SERIES_CAP = 1200
 COLORS = ("#e74c3c", "#2ecc71", "#f4d03f", "#3498db", "#e67e22")
 EXPORT_ROOT = Path("/mnt/data/umidata/ft/open_loop_exports")
+V5_REVIEWED = Path(
+    "/mnt/data/umidata/ft/datasets/stringer_v5_reviewed/acp_replay_buffer.zarr"
+)
 LABEL_COLOR = "#5dade2"
 PRED_COLOR = "#ff9f1a"
 
@@ -320,6 +323,47 @@ def frame_at(pack: dict, robot_t: np.ndarray, t_abs: float) -> dict:
         "x_new": rounded(np.asarray(pack["x_new"])[i], 4),
         "R_new": rounded(np.asarray(pack["R_new"])[i], 4),
         "jump": bool(np.asarray(pack["old_jump"])[i]),
+    }
+
+
+def zarr_episode_ids(path: Path) -> list[int]:
+    import zarr
+
+    root = zarr.open(str(path), "r")["data"]
+    return sorted(int(key.split("_")[-1]) for key in root.keys() if str(key).startswith("episode_"))
+
+
+def zarr_path_payload(path: Path, episode: int) -> dict:
+    """TCP path from a hardware zarr when this episode has no open-loop export."""
+    import zarr
+
+    from surface.labels.fixb_labels import pose7_to_Rp
+
+    group = zarr.open(str(path), "r")["data"][f"episode_{int(episode)}"]
+    pose = np.asarray(group["ts_pose_fb_0"], dtype=np.float64)
+    rotation, xyz = pose7_to_Rp(pose)
+    robot_t = np.asarray(group["robot_time_stamps_0"], dtype=np.float64).reshape(-1)
+    t0 = float(robot_t[0])
+    ip = stride_idx(len(robot_t), PATH_CAP)
+    gap = edge_gaps(np.arange(len(robot_t)), times=robot_t, dt_cap=_time_cap(robot_t, 0.05))
+    wrench_t = np.asarray(group["wrench_time_stamps_0"], dtype=np.float64).reshape(-1)
+    force = np.linalg.norm(np.asarray(group["wrench_left_0"], dtype=np.float64)[:, :3], axis=1)
+    iw = stride_idx(len(wrench_t), SERIES_CAP)
+    return {
+        "episode": int(episode),
+        "split": "v5",
+        "policy": False,
+        "dataset": str(path),
+        "path_t": rounded(robot_t[ip] - t0, 3),
+        "path": rounded(xyz[ip], 4),
+        "path_break": breaks_for_keep(gap, ip),
+        "tool_R": rounded(rotation[ip], 4),
+        "force_t": rounded(wrench_t[iw] - t0, 3),
+        "force": rounded(force[iw], 2),
+        "force_break": [],
+        "shade": [],
+        "q_index": [],
+        "runs": [],
     }
 
 
@@ -1844,6 +1888,7 @@ class Handler(BaseHTTPRequestHandler):
     mesh = None
     frames = None
     heading = None
+    demo_zarr: Path | None = None
 
     def log_message(self, fmt, *args):
         return
@@ -1865,16 +1910,24 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/meta":
             episodes = sorted({ep for exp in self.exports for ep in exp["episodes"]})
             body = {"episodes": episodes, "mesh": self.mesh}
+            if self.demo_zarr is not None:
+                demo_eps = zarr_episode_ids(self.demo_zarr)
+                body["episodes"] = sorted(set(episodes) | set(demo_eps))
+                body["demo_zarr"] = str(self.demo_zarr)
+                body.setdefault("splits", {})
+                for ep in demo_eps:
+                    if ep not in episodes:
+                        body["splits"][str(ep)] = "v5"
             extra = frame_episode_ids(self.frames)
             if extra:
-                body["episodes"] = sorted(set(episodes) | set(extra))
+                body["episodes"] = sorted(set(body["episodes"]) | set(extra))
                 splits = {
                     str(ep): self.frames[ep]["split"]
                     for ep in extra
                     if self.frames[ep].get("split")
                 }
                 if splits:
-                    body["splits"] = splits
+                    body.setdefault("splits", {}).update(splits)
                 events = self.frames.get("events") or {}
                 if events.get("switches"):
                     body["switches"] = events["switches"]
@@ -1893,6 +1946,14 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 payload = episode_payload(self.exports, episode, frames=self.frames)
             except KeyError:
+                if self.demo_zarr is not None:
+                    try:
+                        payload = zarr_path_payload(self.demo_zarr, episode)
+                    except KeyError:
+                        payload = None
+                    if payload is not None:
+                        self._send(200, json.dumps(payload).encode(), "application/json")
+                        return
                 if not self.frames or episode not in self.frames:
                     self._send(404, b"{}", "application/json")
                     return
@@ -2013,6 +2074,12 @@ def main() -> None:
     parser.add_argument("--ckpt", type=Path, action="append", default=None,
                         help="Checkpoint path. Loads every export whose settings.json names it.")
     parser.add_argument("--mesh", type=Path, required=True)
+    parser.add_argument(
+        "--demo-zarr",
+        type=Path,
+        default=V5_REVIEWED,
+        help="Hardware zarr whose episodes are listed. Missing exports draw the TCP path.",
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--frames_npz", type=Path, default=None)
@@ -2043,8 +2110,9 @@ def main() -> None:
             continue
         seen.add(key)
         unique.append(path)
-    if not unique:
-        raise SystemExit("pass --export or --ckpt")
+    if not unique and args.demo_zarr is None:
+        raise SystemExit("pass --export, --ckpt, or --demo-zarr")
+    Handler.demo_zarr = args.demo_zarr if args.demo_zarr is not None and args.demo_zarr.is_dir() else None
     field = np.load(args.mesh)
     vertices, faces = decimate_mesh(field["vertices"], field["faces"], field["is_apron"])
     Handler.mesh = mesh_payload(vertices, faces)
