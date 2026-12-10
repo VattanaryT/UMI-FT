@@ -180,6 +180,26 @@ datasets:
     label_recipe: v4 field and smooth sidecar, ACP stiffness and poses hardlinked from stringer_v5_reviewed, episode 40 span 65.8-66.1 s masked, speed and normal flips kept
     built_by: uncommitted
 
+  - name: subtle_stringer_fixb
+    version: subtle
+    path: /mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+    episodes: 6
+    source_sessions: blue_stringer_evals episodes 0-5, none dropped
+    field: /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124/field_pca_r020/fixb_field.npz
+    field_sha: 3ee025212172a70cd91ebfbc6e97e33f1c516e4a8f67f432d1cc6f4a5dde0389
+    smooth_frames: /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124/field_pca_r020/fixb_smooth_frames.npz
+    smooth_frames_sha: aed9f927ee85489ddc0b5159d8d6e8c39bbd68b22540a6a935237ddf0a705859
+    extrinsics: surface/configs/extrinsics/layup_workcell_extrinsics_20261202_blue_eye.yaml
+    extrinsics_sha: 13835c18f1e006dc38f7e8e89ace0d3e8a179bbee4b85f01351178fabb126e93
+    normalizer: surface/datasets/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+    normalizer_sha: 3b4a0a0fe7468c1e63171dd59b865fb675366613c80c062747944cb68d3cf667
+    long_dt: /mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/shared/long_dt_subtle.npz
+    long_dt_sha: f06d9cadab2db9d23b01bbce70a888a3b9757ef01b61a7b7ecf5b7ab0001c0ee
+    episode_filter: /mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/shared/long_dt_subtle.npz
+    episode_filter_sha: f06d9cadab2db9d23b01bbce70a888a3b9757ef01b61a7b7ecf5b7ab0001c0ee
+    label_recipe: r1rel_local v2 carry frame on the existing blue field. ACP stiffness and poses hardlinked from blue_stringer_evals. Filter flagged 0/76024, so the mask is empty. ICP identity RMS 11.3 mm is known label noise. Normalizer is the v4 base pickle, not refit on these 6 episodes.
+    built_by: uncommitted
+
   - name: thin_heldout
     path: /mnt/data/umidata/ft/vtevy/eval/thin_heldout
     note: C_first and A_full replay zarrs plus export/causal_e25. Copied from the surface_frames leftover scripts tree. Source left in place.
