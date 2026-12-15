@@ -5,14 +5,19 @@ Both flags default on. The wrench cap is ``max_force_n`` from config.
 ``max_force_n`` here. The penetration check is ``note_tcp_penetration`` on the
 signed distance ``fill_obs_raw`` already queried from the mold field.
 
-Suggested from v4/v5 contact (|F| > 8 N), not yet picked:
-wrench cap 120 N (v4 p99 is 114 N), penetration 35 mm (v4 into-mold p99 is 30 mm).
+The force cap default is 90 N. Penetration stays 35 mm.
 """
 
 from __future__ import annotations
 
-DEFAULT_MAX_FORCE_N = 120.0
+import json
+from pathlib import Path
+
+import numpy as np
+
+DEFAULT_MAX_FORCE_N = 90.0
 DEFAULT_PENETRATION_M = 0.035
+ABORT_LOG_NAME = "safety_aborts.jsonl"
 
 
 def _flag(config, key: str) -> bool:
@@ -55,3 +60,35 @@ def update(runtime, sd, force_n: float) -> str:
     if "tcp_penetration" in runtime.last_hard_triggers:
         return "abort"
     return runtime.wrench_hold_update(float(force_n))
+
+
+def obs_force_n(obs_raw) -> float:
+    """|F| of the newest wrench sample, or NaN when the obs has none."""
+    if not obs_raw:
+        return float("nan")
+    for key in ("wrench_left_0", "wrench_0"):
+        if key not in obs_raw:
+            continue
+        wrench = np.asarray(obs_raw[key], dtype=np.float64)
+        if wrench.size == 0:
+            continue
+        return float(np.linalg.norm(wrench.reshape(-1, wrench.shape[-1])[-1, :3]))
+    return float("nan")
+
+
+def record_abort(episode_dir, triggers, force_n, time_s) -> None:
+    """Append each abort trigger, force, and hardware time in the episode folder."""
+    names = [triggers] if isinstance(triggers, str) else list(triggers)
+    folder = Path(episode_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ABORT_LOG_NAME
+    force = float(force_n)
+    stamp = float(time_s)
+    with path.open("a", encoding="utf-8") as handle:
+        for name in names:
+            handle.write(
+                json.dumps(
+                    {"trigger": str(name), "force_n": force, "time_s": stamp}
+                )
+                + "\n"
+            )

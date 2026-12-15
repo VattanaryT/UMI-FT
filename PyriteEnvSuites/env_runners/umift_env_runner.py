@@ -1779,11 +1779,10 @@ def main():
         # Hold this replan at the cap; abort if the next replan is still there.
         "wrench_hold_n": 90.0,
         # r1rel only. Flags default on inside r1rel_guards.apply. The wrench
-        # cap is max_force_n. 120 N is above v4 contact p99 (114 N); 35 mm is
-        # above v4 into-mold p99 (30 mm).
+        # cap is max_force_n. 90 N; penetration stays 35 mm.
         "r1rel_wrench_hold": True,
         "r1rel_tcp_penetration": True,
-        "r1rel_max_force_n": 120.0,
+        "r1rel_max_force_n": 90.0,
         "r1rel_max_tcp_penetration_m": 0.035,
         # Per-rollout MP4s next to the control log: wrist D405 + center Orbbec.
         "record_rollout_cameras": True,
@@ -3398,6 +3397,17 @@ def main():
                     ep_safety_reasons.extend(hard_obs)
                     if control_para["mold_aware_abort_on_safety"]:
                         print_red("[mold] aborting episode due to safety trigger")
+                        from surface.backends.hardware.r1rel_guards import (
+                            obs_force_n,
+                            record_abort,
+                        )
+
+                        record_abort(
+                            episode_log_path,
+                            hard_obs,
+                            obs_force_n(obs_raw),
+                            env.current_hardware_time_s,
+                        )
                         break
                 # Live contact / tilt / force samples (one per policy query).
                 if mold_fill:
@@ -3449,6 +3459,14 @@ def main():
                             )
                             ep_n_safety_stops += 1
                             ep_safety_reasons.append("wrench_abort")
+                            from surface.backends.hardware.r1rel_guards import record_abort
+
+                            record_abort(
+                                episode_log_path,
+                                "wrench_abort",
+                                ep_force[-1],
+                                env.current_hardware_time_s,
+                            )
                             break
                         if decision == "hold":
                             ep_n_holds += 1
@@ -3489,6 +3507,14 @@ def main():
                             )
                             ep_n_safety_stops += 1
                             ep_safety_reasons.append("wrench_abort")
+                            from surface.backends.hardware.r1rel_guards import record_abort
+
+                            record_abort(
+                                episode_log_path,
+                                "wrench_abort",
+                                _mag,
+                                env.current_hardware_time_s,
+                            )
                             break
                         _v4_wrench_over = True
                         ep_n_holds += 1
@@ -3758,6 +3784,17 @@ def main():
                     ep_safety_reasons.extend(hard)
                     if control_para["mold_aware_abort_on_safety"]:
                         print_red("[mold] aborting episode due to safety trigger")
+                        from surface.backends.hardware.r1rel_guards import (
+                            obs_force_n,
+                            record_abort,
+                        )
+
+                        record_abort(
+                            episode_log_path,
+                            hard,
+                            obs_force_n(obs_raw),
+                            env.current_hardware_time_s,
+                        )
                         break
                 # Pose ensemble integrates the whole chunk, then blends. A later
                 # integrated step can exceed the guard even when the poses that
@@ -4469,6 +4506,17 @@ def main():
             horizon_count += 1
             if r4_jump_abort:
                 print_red("[jump-guard] aborting episode")
+                from surface.backends.hardware.r1rel_guards import (
+                    obs_force_n,
+                    record_abort,
+                )
+
+                record_abort(
+                    episode_log_path,
+                    "jump_guard",
+                    obs_force_n(obs_raw),
+                    env.current_hardware_time_s,
+                )
                 break
 
             if control_para["pausing_mode"]:

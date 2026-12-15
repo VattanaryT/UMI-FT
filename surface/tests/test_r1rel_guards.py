@@ -10,7 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from surface.backends.hardware.mold_aware_runtime import MoldAwareRuntime, SafetyLimits
-from surface.backends.hardware.r1rel_guards import apply, update
+from surface.backends.hardware.r1rel_guards import apply, record_abort, update
 
 RUNNER = (
     Path(__file__).resolve().parents[2]
@@ -63,7 +63,7 @@ def test_flags_default_on_and_config_can_disable():
     runtime = _runtime()
     assert runtime.limits.enable_wrench_hold is True
     assert runtime.limits.enable_tcp_penetration_abort is True
-    assert runtime.limits.max_force_n == 120.0
+    assert runtime.limits.max_force_n == 90.0
     assert runtime.limits.max_tcp_penetration_m == 0.035
     off = MoldAwareRuntime(
         field=None,
@@ -86,3 +86,18 @@ def test_flags_default_on_and_config_can_disable():
     text = RUNNER.read_text()
     assert "apply_r1rel_guards" in text
     assert "r1rel_guard_update" in text
+    assert '"r1rel_max_force_n": 90.0' in text
+    assert "record_abort" in text
+
+
+def test_abort_log_writes_trigger_force_and_time(tmp_path):
+    import json
+
+    record_abort(tmp_path, ["tcp_penetration", "wrench_abort"], 95.5, 12.25)
+    record_abort(tmp_path, "wrench_abort", 96.0, 12.50)
+    lines = (tmp_path / "safety_aborts.jsonl").read_text().splitlines()
+    assert [json.loads(line) for line in lines] == [
+        {"trigger": "tcp_penetration", "force_n": 95.5, "time_s": 12.25},
+        {"trigger": "wrench_abort", "force_n": 95.5, "time_s": 12.25},
+        {"trigger": "wrench_abort", "force_n": 96.0, "time_s": 12.50},
+    ]
