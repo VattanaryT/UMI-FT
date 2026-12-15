@@ -1,0 +1,5 @@
+# Fixture-frame pose7 from episode_4 of /mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr.
+# Written by reading dataset_start_pose.central_episode_start. Not bell_stringer.yaml.
+episode: episode_4
+dataset: /mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/r1rel_local_v2_anchor/acp_replay_buffer.zarr
+pose7: [-0.26266501, -0.09935068, 0.10034817, 0.71249674, -0.69621945, -0.08733106, -0.00040811]

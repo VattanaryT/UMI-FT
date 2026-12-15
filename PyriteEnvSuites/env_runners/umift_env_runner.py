@@ -1916,6 +1916,15 @@ def main():
     else:
         ckpt_full_path = Path(checkpoint_folder_path + raw_ckpt)
     print("Loading policy: ", ckpt_full_path)
+    from surface.backends.hardware.launch import file_sha256
+
+    _hash_t0 = time.perf_counter()
+    _ckpt_sha = file_sha256(ckpt_full_path)
+    _hash_s = time.perf_counter() - _hash_t0
+    _ckpt_mtime = time.strftime(
+        "%Y-%m-%d %H:%M:%S", time.localtime(ckpt_full_path.stat().st_mtime)
+    )
+    print(f"[ckpt] sha256={_ckpt_sha} mtime={_ckpt_mtime} hash_s={_hash_s:.2f}")
     print(f"[rollout] max_duration_s={control_para['max_duration_s']}")
     device = torch.device(control_para["device"])
     policy, shape_meta = load_policy(str(ckpt_full_path), device)
@@ -2827,6 +2836,26 @@ def main():
     #########################################
     while True:
         printOrNot(vbs_h1, "New episode. Episode ID: ", episode_id)
+        # Reserve the log before approach, jog, or schedule_controls.
+        episode_ts = int(time.time())
+        if gt_replay is not None:
+            rollout_id = gt_replay_rollout_id(gt_replay.episode, episode_ts)
+        else:
+            rollout_id = make_rollout_id(
+                pipeline_para["ckpt_path"], episode_id, ts=episode_ts
+            )
+        if os.environ.get("UMIFT_RUN_DIR", "").strip():
+            from surface.backends.hardware.launch import prepare_episode_log
+
+            episode_log_path = str(prepare_episode_log(control_log_folder_path))
+        else:
+            episode_log_path = os.path.join(control_log_folder_path, rollout_id)
+            if os.path.exists(episode_log_path):
+                raise RuntimeError(f"refusing to overwrite log {episode_log_path}")
+            if os.environ.get("UMIFT_LAUNCH_RESOLVED", "").strip():
+                from surface.backends.hardware.launch import write_launch_record
+
+                write_launch_record(episode_log_path)
         if gt_replay is not None:
             gt_replay.reset()
         if r4_jump_guard is not None:
@@ -3014,17 +3043,6 @@ def main():
             from surface.backends.hardware.mold_aware_runtime import reset_lateral_accum
 
             reset_lateral_accum()
-        episode_ts = int(time.time())
-        if gt_replay is not None:
-            rollout_id = gt_replay_rollout_id(gt_replay.episode, episode_ts)
-        else:
-            rollout_id = make_rollout_id(
-                pipeline_para["ckpt_path"], episode_id, ts=episode_ts
-            )
-        if os.environ.get("UMIFT_RUN_DIR", "").strip():
-            episode_log_path = control_log_folder_path
-        else:
-            episode_log_path = os.path.join(control_log_folder_path, rollout_id)
         # Per-episode mold metrics (filled when mold_runtime is on).
         ep_sd: List[float] = []
         ep_force: List[float] = []
@@ -3068,7 +3086,7 @@ def main():
                 _ensembler.reset()
         if control_para["enable_control_log"]:
             log_store = zarr.DirectoryStore(path=episode_log_path)
-            log = zarr.open(store=log_store, mode="w")
+            log = zarr.open(store=log_store, mode="w-")
             log.attrs["sparse_execution_horizon"] = int(
                 control_para["sparse_execution_horizon"]
             )
@@ -3126,10 +3144,6 @@ def main():
             if gt_replay is not None:
                 log.attrs["mode"] = "gt_replay"
                 log.attrs["gt_replay_episode"] = int(gt_replay.episode)
-            if os.environ.get("UMIFT_LAUNCH_RESOLVED", "").strip():
-                from surface.backends.hardware.launch import write_launch_record
-
-                write_launch_record(episode_log_path)
             printOrNot(vbs_h1, "Control log:", episode_log_path)
             printOrNot(vbs_h1, "Rollout ID:", rollout_id)
 

@@ -1,5 +1,6 @@
 """Launch yaml resolution. Does not start the runner."""
 
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -249,14 +250,61 @@ def test_write_launch_record(tmp_path):
     saved = dict(os.environ)
     try:
         launch.stage_record(cfg)
-        launch.write_launch_record(tmp_path)
+        dest = tmp_path / "run"
+        launch.write_launch_record(dest)
+        text = (dest / "launch_resolved.yaml").read_text()
+        launch.write_launch_record(dest)
     finally:
         os.environ.clear()
         os.environ.update(saved)
-    assert (tmp_path / "launch_resolved.yaml").is_file()
-    text = (tmp_path / "launch_meta.json").read_text()
-    assert "commit" in text
-    assert "dirty" in text
+    assert (dest / "launch_resolved.yaml").read_text() == text
+    meta = (dest / "launch_meta.json").read_text()
+    assert "commit" in meta
+    assert "dirty" in meta
+
+
+def test_file_sha256_reads_in_chunks(tmp_path):
+    payload = b"abc" * 100
+    path = tmp_path / "blob"
+    path.write_bytes(payload)
+    assert launch.file_sha256(path, chunk_bytes=7) == hashlib.sha256(payload).hexdigest()
+
+
+def test_two_episodes_one_run(tmp_path):
+    import zarr
+
+    cfg = launch.resolve(DEC01)
+    saved = dict(os.environ)
+    try:
+        launch.stage_record(cfg)
+        run = tmp_path / "run"
+        first = launch.prepare_episode_log(run)
+        record = (run / "launch_resolved.yaml").read_text()
+        second = launch.prepare_episode_log(run)
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    assert first.name == "ep_000"
+    assert second.name == "ep_001"
+    assert not (first / "launch_resolved.yaml").exists()
+    assert (run / "launch_resolved.yaml").read_text() == record
+    (first / "cameras").mkdir()
+    (first / "cameras" / "keep.txt").write_text("keep")
+    (run / "note.txt").write_text("keep")
+    zarr.open(store=zarr.DirectoryStore(str(first)), mode="w-")
+    zarr.open(store=zarr.DirectoryStore(str(second)), mode="w-")
+    assert (first / "cameras" / "keep.txt").read_text() == "keep"
+    assert (run / "note.txt").read_text() == "keep"
+    assert (run / "launch_resolved.yaml").read_text() == record
+    (run / "ep_002").mkdir()
+    (run / "ep_002" / "keep.txt").write_text("keep")
+    third = launch.allocate_episode_dir(run)
+    assert third.name == "ep_003"
+    assert (run / "ep_002" / "keep.txt").read_text() == "keep"
+    blocked = tmp_path / "not_a_dir"
+    blocked.write_text("x")
+    with pytest.raises(RuntimeError, match="overwrite"):
+        launch.prepare_episode_log(blocked)
 
 
 @pytest.mark.skipif(not Path(LOG_5845).is_dir(), reason="5845 log absent")

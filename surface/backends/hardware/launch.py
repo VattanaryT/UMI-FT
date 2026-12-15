@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -290,16 +291,66 @@ def applied_scan_ply() -> str | None:
     return str(ply) if ply else None
 
 
+def file_sha256(path, chunk_bytes: int = 8 * 1024 * 1024) -> str:
+    """Hash a file in chunks. The default chunk is 8 MB."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(chunk_bytes), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def write_launch_record(log_dir) -> None:
+    """Copy the staged launch yaml into the run directory, once.
+
+    A second call for the same run leaves the existing files in place.
+    """
     src = os.environ.get("UMIFT_LAUNCH_RESOLVED", "").strip()
     meta = os.environ.get("UMIFT_LAUNCH_META", "").strip()
     if not src:
         return
     dest = Path(log_dir)
+    if dest.exists() and not dest.is_dir():
+        raise RuntimeError(f"refusing to overwrite log {dest}")
+    marker = dest / "launch_resolved.yaml"
+    if marker.is_file():
+        return
     dest.mkdir(parents=True, exist_ok=True)
-    shutil.copy(src, dest / "launch_resolved.yaml")
-    if meta:
+    if marker.is_file():
+        return
+    shutil.copy(src, marker)
+    if meta and not (dest / "launch_meta.json").exists():
         shutil.copy(meta, dest / "launch_meta.json")
+
+
+def allocate_episode_dir(run_dir) -> Path:
+    """Create <run>/ep_NNN at the next free index. Never reuses one."""
+    root = Path(run_dir)
+    if root.exists() and not root.is_dir():
+        raise RuntimeError(f"refusing to overwrite log {root}")
+    root.mkdir(parents=True, exist_ok=True)
+    for index in range(10000):
+        dest = root / f"ep_{index:03d}"
+        if dest.exists():
+            continue
+        try:
+            dest.mkdir(exist_ok=False)
+        except FileExistsError as exc:
+            raise RuntimeError(f"refusing to overwrite log {dest}") from exc
+        return dest
+    raise RuntimeError(f"no free episode folder under {root}")
+
+
+def prepare_episode_log(run_dir) -> Path:
+    """Write the launch record once, then the next episode folder.
+
+    Call this before any motion command. An existing episode folder is skipped.
+    """
+    root = Path(run_dir)
+    if root.exists() and not root.is_dir():
+        raise RuntimeError(f"refusing to overwrite log {root}")
+    write_launch_record(root)
+    return allocate_episode_dir(root)
 
 
 def compare_log(cfg: dict, log_path: str) -> tuple[list[str], list[str]]:

@@ -1,0 +1,39 @@
+run: v2_subtle_ft
+log_dir: /mnt/data/umidata/ft/vtevy/rollouts/2026-12-15/v2_subtle_ft
+checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2_subtle_ft/latest.ckpt
+normalizer: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hw_rollout_infra/surface/datasets/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+mold: subtle_stringer
+field: /mnt/data/umidata/ft/held_out_mold/blue_stringer_20261124/field_pca_r020/fixb_field.npz
+extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hw_rollout_infra/surface/configs/extrinsics/layup_workcell_extrinsics_20261202_blue_eye.yaml
+start_pose: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hw_rollout_infra/surface/configs/start_poses/subtle_episode4.yaml
+mode: r1rel_local
+clamp:
+  enabled: true
+  lateral_mm: 1
+  depth_mm: 100
+  mode: step
+  hover_mm: null
+  accum_mm: null
+  demo_path: null
+hist_stiffness: true
+tangential_stiffness: 3000
+stiffness_floor: null
+stiffness_max: null
+follow_seed_tcp: false
+follow_jump_guard: false
+follow_max_step_deg: 10
+follow_omega_deg_s: null
+packer_incremental: false
+ffs_depth: false
+exec_horizon: 6
+ensemble: true
+ensemble_decay_m: 0.01
+slow_down_factor: 2
+base_pose: measured
+save:
+  zarr: true
+  rgb: false
+  video: false
+  scan: false
+results:
+  auto_append: false
