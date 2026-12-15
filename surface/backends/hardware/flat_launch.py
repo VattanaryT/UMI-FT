@@ -27,8 +27,6 @@ _REQUIRED = (
     "checkpoint",
     "normalizer",
     "mold",
-    "field",
-    "extrinsics",
     "start_pose",
     "base_pose",
     "clamp",
@@ -92,13 +90,28 @@ def load(path: Path) -> dict:
     for key in ("zarr", "rgb", "video", "scan"):
         if key not in raw["save"]:
             raise RuntimeError(f"save.{key} is missing")
-    if "auto_append" not in raw["results"]:
-        raise RuntimeError("results.auto_append is missing")
+    raw["results"].setdefault("auto_append", True)
     return raw
+
+
+def mold_preset(name: str) -> dict:
+    """Field and extrinsics for a mold yaml. Paths are absolute."""
+    path = REPO / "surface" / "configs" / "molds" / f"{name}.yaml"
+    if not path.is_file():
+        raise RuntimeError(f"mold preset is not a file: {path}")
+    doc = OmegaConf.to_container(OmegaConf.load(path), resolve=True)
+    if not isinstance(doc, dict) or not doc.get("field") or not doc.get("extrinsics"):
+        raise RuntimeError(f"{path} has no field and extrinsics")
+    return {"field": str(_abs(doc["field"])), "extrinsics": str(_abs(doc["extrinsics"]))}
 
 
 def resolve(raw: dict) -> dict:
     cfg = dict(raw)
+    preset = mold_preset(str(raw["mold"]))
+    if not raw.get("field"):
+        raw["field"] = preset["field"]
+    if not raw.get("extrinsics"):
+        raw["extrinsics"] = preset["extrinsics"]
     for key in ("checkpoint", "normalizer", "field", "extrinsics", "start_pose", "log_dir"):
         cfg[key] = str(_abs(raw[key]))
     for label in ("checkpoint", "normalizer", "field", "extrinsics", "start_pose"):
@@ -134,10 +147,12 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     check = "--check" in args
     dry = "--dry-run" in args
+    realtime = "--realtime" in args
     paths = [arg for arg in args if not arg.startswith("-")]
     if len(paths) != 1:
-        raise SystemExit("usage: flat_launch.py <yaml> [--check|--dry-run]")
+        raise SystemExit("usage: flat_launch.py <yaml> [--check|--dry-run] [--realtime]")
     cfg = resolve(load(_abs(paths[0])))
+    cfg["realtime"] = bool(realtime and dry)
     print(OmegaConf.to_yaml(OmegaConf.create(cfg)), end="")
     print(f"[start] {cfg['start_episode']} from {cfg['start_dataset']}")
     print(f"[ckpt] {cfg['checkpoint']}")

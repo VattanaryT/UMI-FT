@@ -1,12 +1,27 @@
+# EDIT PER RUN. Change these, then launch. Do not edit the blocks below them.
+
+# Folder name under the date. The log directory must end with this name.
 run: v2_noaug_bell
+# Where this session's episodes are written. Refused if the folder already exists.
 log_dir: /mnt/data/umidata/ft/vtevy/rollouts/2026-12-15/v2_noaug_bell
+# Policy file. The launcher prints its sha256 and mtime.
 checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2/latest.ckpt
-normalizer: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hw_rollout_infra/surface/datasets/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+# Mold preset. Field and extrinsics below are filled from this name.
 mold: training_stringer_v4
-field: /mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared/fixb_field.npz
-extrinsics: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hw_rollout_infra/PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
-start_pose: /home/boeing/umi_ft_ws/worktrees/UMI-FT-hw_rollout_infra/surface/configs/start_poses/bell_v2_episode39.yaml
-mode: r1rel_local
+# pose7 taken from a training episode. The launcher prints that episode and dataset.
+start_pose: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/surface/configs/start_poses/bell_v2_episode39.yaml
+# measured uses the wrist pose. commanded is refused.
+base_pose: measured
+# What to keep. zarr is the episode log. video is wrist and center cameras.
+save:
+  zarr: true
+  rgb: false
+  video: false
+  scan: false
+
+# EDIT RARELY. Leave these unless the contact behavior is being changed on purpose.
+
+# Virtual-target clamp. lateral is mm in the surface plane. depth is mm along the normal.
 clamp:
   enabled: true
   lateral_mm: 1
@@ -15,25 +30,38 @@ clamp:
   hover_mm: null
   accum_mm: null
   demo_path: null
+# Use the stiffness history from the policy instead of one value.
 hist_stiffness: true
+# N/m on the two axes that are not the press.
 tangential_stiffness: 3000
+# Null leaves the policy stiffness alone.
 stiffness_floor: null
 stiffness_max: null
+# A follow frame that is not ready refuses to send. Do not seed it from the TCP.
 follow_seed_tcp: false
 follow_jump_guard: false
 follow_max_step_deg: 10
+# Null is the anchor sign rule. A number is the old rate-limited follow.
 follow_omega_deg_s: null
 packer_incremental: false
 ffs_depth: false
+# Steps of the 24-step chunk that are sent. Must be at most the checkpoint horizon.
 exec_horizon: 6
 ensemble: true
 ensemble_decay_m: 0.01
+# 2 means the chunk is played at half the training rate.
 slow_down_factor: 2
-base_pose: measured
-save:
-  zarr: true
-  rgb: false
-  video: false
-  scan: false
+
+# DON'T EDIT / AUTO. The mold preset fills field and extrinsics when they are null.
+# The launcher prints the absolute paths, the checkpoint sha256, and the normalizer sha256.
+
+# r1rel_local is the follow-frame decode. This is not a switch for tomorrow.
+mode: r1rel_local
+# Must match the sha stored in the checkpoint. The launcher refuses a mismatch.
+normalizer: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/surface/datasets/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+# Filled from surface/configs/molds/training_stringer_v4.yaml
+field: null
+extrinsics: null
+# Append one row to results.csv when an episode zarr finishes. Dry-runs use results_dry.csv.
 results:
-  auto_append: false
+  auto_append: true

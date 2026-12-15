@@ -35,6 +35,10 @@ def run(cfg: dict) -> Path:
     print(f"[dry-run] writing {ep_dir}")
     print("[dry-run] no robot. r1rel follow, virtual-target clamp, clamp-normal check.")
     _replay(cfg, ep_dir)
+    if bool(cfg.get("results", {}).get("auto_append", True)):
+        from surface.backends.hardware.results_table import record_finished_episode
+
+        record_finished_episode(ep_dir, cfg)
     return ep_dir
 
 
@@ -144,6 +148,10 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
             guard = f"HELD {shown} deg"
         else:
             streak = 0
+        if cfg.get("realtime"):
+            import time
+
+            time.sleep(max(0.0, float(cfg["exec_horizon"]) * float(cfg["slow_down_factor"]) / 15.0))
         wrench = _wrench(src, rgb_id)
         horizon = group.create_group(f"horizon_{n}")
         horizon.attrs["source_rgb_id"] = int(rgb_id)

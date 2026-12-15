@@ -4639,6 +4639,13 @@ def main():
                 print_red(f"[rollout-cam] stop failed: {exc}")
             cam_rec = None
 
+        try:
+            from surface.backends.hardware.results_table import record_finished_episode
+
+            record_finished_episode(finished_episode_log_path)
+        except Exception as exc:
+            print_red(f"[results] {exc}")
+
         journal = {
             "rollout_id": finished_rollout_id,
             "episode_id": int(finished_episode_id),
