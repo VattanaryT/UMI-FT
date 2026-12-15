@@ -1598,6 +1598,9 @@ def log_horizon(
         )
         if log_policy_vision:
             log_raw_vision_to_obs_inference(obs_inference, obs_raw, robot_id)
+    from surface.backends.hardware.cmd_base import write_live_command
+
+    write_live_command(obs_inference)
 
 
 def print_loaded_action_normalizer(policy) -> None:
@@ -1775,6 +1778,12 @@ def main():
         "abort_on_measured_mesh_distance": False,
         # Hold this replan at the cap; abort if the next replan is still there.
         "wrench_hold_n": 90.0,
+        # r1rel only. Flags default on inside r1rel_guards.apply. The wrench
+        # cap is max_force_n. 90 N; penetration stays 35 mm.
+        "r1rel_wrench_hold": True,
+        "r1rel_tcp_penetration": True,
+        "r1rel_max_force_n": 90.0,
+        "r1rel_max_tcp_penetration_m": 0.035,
         # Per-rollout MP4s next to the control log: wrist D405 + center Orbbec.
         "record_rollout_cameras": True,
         "orbbec_v4l_device": DEFAULT_ORBBEC_V4L,
@@ -2507,6 +2516,10 @@ def main():
         from surface.backends.hardware.r1rel_local import install_postprocess
 
         install_postprocess()
+        if mold_runtime is not None:
+            from surface.backends.hardware.r1rel_guards import apply as apply_r1rel_guards
+
+            apply_r1rel_guards(mold_runtime, control_para)
     if _v4_on:
         from surface.backends.hardware.v4_field_runtime import install_postprocess as _v4_install
 
@@ -3349,10 +3362,12 @@ def main():
             )
             if _r1_pose is not None:
                 from surface.backends.hardware.r1rel_local import ingest_base_poses, set_packer_query_time
+                from surface.backends.hardware.cmd_base import on_query
 
                 ingest_base_poses(_r1_pose, _r1_time, obs_raw.get("rgb_time_stamps_0"))
                 if "robot_time_stamps_0" in obs_raw and len(obs_raw["robot_time_stamps_0"]):
                     set_packer_query_time(float(np.asarray(obs_raw["robot_time_stamps_0"]).reshape(-1)[-1]))
+                on_query(env, controller, env.current_hardware_time_s)
             if _v4_pose is not None:
                 from surface.backends.hardware.v4_field_runtime import ingest_base_poses, set_packer_query_time
 
@@ -3396,6 +3411,17 @@ def main():
                     ep_safety_reasons.extend(hard_obs)
                     if control_para["mold_aware_abort_on_safety"]:
                         print_red("[mold] aborting episode due to safety trigger")
+                        from surface.backends.hardware.r1rel_guards import (
+                            obs_force_n,
+                            record_abort,
+                        )
+
+                        record_abort(
+                            episode_log_path,
+                            hard_obs,
+                            obs_force_n(obs_raw),
+                            env.current_hardware_time_s,
+                        )
                         break
                 # Live contact / tilt / force samples (one per policy query).
                 if mold_fill:
@@ -3431,8 +3457,15 @@ def main():
                         horizon_dn_contact = _dn_in_contact(
                             fn_now, float(mold_fill["sd"][-1])
                         )
-                    if r4vt:
-                        decision = mold_runtime.wrench_hold_update(ep_force[-1])
+                    if r4vt or _r1rel_on:
+                        if _r1rel_on and mold_fill:
+                            from surface.backends.hardware.r1rel_guards import update as r1rel_guard_update
+
+                            decision = r1rel_guard_update(
+                                mold_runtime, mold_fill["sd"], ep_force[-1]
+                            )
+                        else:
+                            decision = mold_runtime.wrench_hold_update(ep_force[-1])
                         if decision == "abort":
                             print_red(
                                 f"[mold][safety] wrench {ep_force[-1]:.1f} N "
@@ -3440,6 +3473,14 @@ def main():
                             )
                             ep_n_safety_stops += 1
                             ep_safety_reasons.append("wrench_abort")
+                            from surface.backends.hardware.r1rel_guards import record_abort
+
+                            record_abort(
+                                episode_log_path,
+                                "wrench_abort",
+                                ep_force[-1],
+                                env.current_hardware_time_s,
+                            )
                             break
                         if decision == "hold":
                             ep_n_holds += 1
@@ -3480,6 +3521,14 @@ def main():
                             )
                             ep_n_safety_stops += 1
                             ep_safety_reasons.append("wrench_abort")
+                            from surface.backends.hardware.r1rel_guards import record_abort
+
+                            record_abort(
+                                episode_log_path,
+                                "wrench_abort",
+                                _mag,
+                                env.current_hardware_time_s,
+                            )
                             break
                         _v4_wrench_over = True
                         ep_n_holds += 1
@@ -3749,6 +3798,17 @@ def main():
                     ep_safety_reasons.extend(hard)
                     if control_para["mold_aware_abort_on_safety"]:
                         print_red("[mold] aborting episode due to safety trigger")
+                        from surface.backends.hardware.r1rel_guards import (
+                            obs_force_n,
+                            record_abort,
+                        )
+
+                        record_abort(
+                            episode_log_path,
+                            hard,
+                            obs_force_n(obs_raw),
+                            env.current_hardware_time_s,
+                        )
                         break
                 # Pose ensemble integrates the whole chunk, then blends. A later
                 # integrated step can exceed the guard even when the poses that
@@ -4428,6 +4488,13 @@ def main():
                     n_clamp,
                 )
                 print(f"[r1rel] decode vs clamp normal {ang:.1f} deg")
+                from surface.backends.hardware.cmd_base import note_sent_targets
+
+                note_sent_targets(
+                    outputs_ts_nominal_targets,
+                    outputs_ts_targets,
+                    (timestamps + action_start_time_s) * 1000,
+                )
 
             env.schedule_controls(
                 pose7_cmd=outputs_ts_targets,
@@ -4453,6 +4520,17 @@ def main():
             horizon_count += 1
             if r4_jump_abort:
                 print_red("[jump-guard] aborting episode")
+                from surface.backends.hardware.r1rel_guards import (
+                    obs_force_n,
+                    record_abort,
+                )
+
+                record_abort(
+                    episode_log_path,
+                    "jump_guard",
+                    obs_force_n(obs_raw),
+                    env.current_hardware_time_s,
+                )
                 break
 
             if control_para["pausing_mode"]:

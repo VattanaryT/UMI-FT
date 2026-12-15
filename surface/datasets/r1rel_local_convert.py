@@ -72,7 +72,11 @@ def to_global(action, current_SE3, id_list, R_carry, fix_orientation=False):
     absolute, virtual, stiffness, eoat = action21_postprocess(
         action, current_SE3, id_list, fix_orientation=False
     )
-    p_now = np.asarray(SE3[:3, 3], dtype=np.float64)
+    # R_carry is the follow frame, looked up at the measured TCP. Commanded
+    # mode replaces only this position origin.
+    from surface.backends.hardware.cmd_base import compose_translation
+
+    p_now = compose_translation(np.asarray(SE3[:3, 3], dtype=np.float64))
     R = np.asarray(R_carry, dtype=np.float64).reshape(3, 3)
     for mats, col in ((absolute[arm], 0), (virtual[arm], 9)):
         p_rel = np.asarray(action[..., col : col + 3], dtype=np.float64)
