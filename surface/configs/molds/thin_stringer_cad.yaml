@@ -1,0 +1,9 @@
+# Curved thin held-out mold, 2026-11-30. The CAD
+# (held_out_mold/cad/long_curved_thin_stringer.step) was fit to the scan and
+# then posed into the October fixture frame. curved_thin_v5/fixb_field.npz is
+# that posed mesh, including the curve at the end. thin_stringer.yaml is the
+# older flat mold and is left unchanged.
+name: thin_stringer_cad
+field: /mnt/data/umidata/ft/held_out_mold/curved_thin_v5/fixb_field.npz
+extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+scan_ply: /mnt/data/umidata/ft/held_out_mold/curved_thin_v5/cad_mold_fixture.ply
