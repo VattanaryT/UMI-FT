@@ -65,6 +65,14 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
     print(f"[dry-run] loading {cfg['checkpoint']} on {device}")
     policy, train_cfg = load_policy_and_cfg(cfg["checkpoint"], device)
     OmegaConf.update(train_cfg, "task.dataset.dataset_path", cfg["start_dataset"], merge=False)
+    target = str(train_cfg.task.dataset._target_)
+    if target.startswith("r1rel_local_dataset."):
+        OmegaConf.update(
+            train_cfg,
+            "task.dataset._target_",
+            "surface.datasets." + target,
+            merge=False,
+        )
     dataset = hydra.utils.instantiate(train_cfg.task.dataset)
     epi = int(str(cfg["start_episode"]).split("_")[-1])
     chosen = []
