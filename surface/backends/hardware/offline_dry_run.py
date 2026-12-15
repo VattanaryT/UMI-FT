@@ -57,7 +57,10 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
     from surface.backends.hardware.r1rel_local import (
         action21_postprocess_local,
         assert_decode_matches_clamp,
+        ingest_base_poses,
         last_decode_rotation,
+        reset_online_carry,
+        set_packer_query_time,
     )
     from surface.field.fixb_field import FixBMoldField
 
@@ -97,12 +100,16 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
     group.attrs["dry_run"] = True
     group.attrs["source_episode"] = cfg["start_episode"]
     group.attrs["source_dataset"] = cfg["start_dataset"]
+    pose_base, robot_t, rgb_t = _base_streams(src, T_base_from_fix, Rotation)
+    reset_online_carry()
 
     for n, (index, rgb_id) in enumerate(chosen):
         obs, _action = dataset.sampler.sample_sequence(index)
         raw = predict_sparse_action(policy, obs, device)
-        pose_fix = np.asarray(src["ts_pose_fb_0"][ _robot_index(src, rgb_id)], dtype=np.float64)
-        se3 = T_base_from_fix @ _pose7_to_se3(pose_fix, Rotation)
+        robot_i = _robot_index(src, rgb_id)
+        _feed_packer(pose_base, robot_t, rgb_t, robot_i, ingest_base_poses)
+        set_packer_query_time(float(robot_t[robot_i]))
+        se3 = _pose7_to_se3(pose_base[robot_i], Rotation)
         absolute, virtual, _stiff, _eoat = action21_postprocess_local(raw, [se3], [0])
         nominal = np.asarray(absolute[0], dtype=np.float64)
         vt = np.asarray(virtual[0], dtype=np.float64)
@@ -129,6 +136,33 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
         action.create_dataset("ts_virtual_targets_0", data=vt)
         print(f"[dry-run] horizon {n} rgb {rgb_id} {clamp_note} {guard}", flush=True)
     print(f"[dry-run] saved {len(chosen)} horizons")
+
+
+def _base_streams(episode, T_base_from_fix, rotation_cls):
+    """Right-base pose7 for an episode whose stored TCP is in the fixture frame."""
+    pose = np.asarray(episode["ts_pose_fb_0"], dtype=np.float64)
+    quat_wxyz = pose[:, 3:7]
+    xyzw = np.concatenate([quat_wxyz[:, 1:], quat_wxyz[:, :1]], axis=1)
+    rotation = rotation_cls.from_quat(xyzw).as_matrix()
+    p_base = (T_base_from_fix[:3, :3] @ pose[:, :3].T).T + T_base_from_fix[:3, 3]
+    r_base = np.einsum("ij,njk->nik", T_base_from_fix[:3, :3], rotation)
+    out_xyzw = rotation_cls.from_matrix(r_base).as_quat()
+    pose_base = np.concatenate(
+        [p_base, out_xyzw[:, 3:4], out_xyzw[:, :3]], axis=1
+    )
+    robot_t = np.squeeze(np.asarray(episode["robot_time_stamps_0"], dtype=np.float64))
+    rgb_t = np.squeeze(np.asarray(episode["rgb_time_stamps_0"], dtype=np.float64))
+    return pose_base, robot_t, rgb_t
+
+
+def _feed_packer(pose_base, robot_t, rgb_t, index: int, ingest) -> None:
+    """Give the follow the prefix a live buffer would already hold, plus the centered-window tail."""
+    end_t = float(robot_t[index]) + 0.10
+    end = int(np.searchsorted(robot_t, end_t, side="right"))
+    end = min(max(end, index + 1), len(robot_t))
+    rgb_end = int(np.searchsorted(rgb_t, float(robot_t[end - 1]), side="right"))
+    rgb_end = min(max(rgb_end, 2), len(rgb_t))
+    ingest(pose_base[:end], robot_t[:end], rgb_t[:rgb_end])
 
 
 def _localize_dataset(train_cfg, cfg: dict) -> None:
