@@ -133,15 +133,23 @@ def resolve(raw: dict) -> dict:
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     check = "--check" in args
+    dry = "--dry-run" in args
     paths = [arg for arg in args if not arg.startswith("-")]
     if len(paths) != 1:
-        raise SystemExit("usage: flat_launch.py <yaml> [--check]")
+        raise SystemExit("usage: flat_launch.py <yaml> [--check|--dry-run]")
     cfg = resolve(load(_abs(paths[0])))
     print(OmegaConf.to_yaml(OmegaConf.create(cfg)), end="")
     print(f"[start] {cfg['start_episode']} from {cfg['start_dataset']}")
     print(f"[ckpt] {cfg['checkpoint']}")
     print(f"[ckpt] sha256={cfg['checkpoint_sha256']} mtime={cfg['checkpoint_mtime']}")
     print(f"[mold] {cfg['mold']} field={cfg['field']}")
+    if dry:
+        if str(REPO) not in sys.path:
+            sys.path.insert(0, str(REPO))
+        from surface.backends.hardware.offline_dry_run import run
+
+        print(f"[dry-run] {run(cfg)}")
+        return 0
     if check:
         return 0
     answer = input("Launch this run? [y/n] ").strip().lower()
