@@ -4457,6 +4457,7 @@ def main():
             if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
                 from surface.backends.hardware.r1rel_local import (
                     assert_decode_matches_clamp,
+                    clamp_inward_normal,
                     last_decode_rotation,
                 )
 
@@ -4474,13 +4475,7 @@ def main():
                 if mold_runtime is not None:
                     Tfix = np.asarray(mold_T_fixture_from_base, dtype=np.float64)
                     p_fix = Tfix[:3, :3] @ tcp_xyz + Tfix[:3, 3]
-                    frames = np.asarray(
-                        mold_runtime.field.query(p_fix.reshape(1, 3))["R"],
-                        dtype=np.float64,
-                    ).reshape(3, 3)
-                    n_clamp = np.asarray(
-                        mold_runtime._outward_normal(frames), dtype=np.float64
-                    ).reshape(3)
+                    n_clamp = clamp_inward_normal(mold_runtime.field, p_fix)
                 ang = assert_decode_matches_clamp(
                     R_dec,
                     tcp_xyz,

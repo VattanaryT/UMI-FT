@@ -730,6 +730,26 @@ def last_decode_rotation():
     return np.array(_last_decode_R, copy=True)
 
 
+def clamp_inward_normal(field, p_fix) -> np.ndarray:
+    """Unit inward normal at ``p_fix``. One point or a batch.
+
+    A raw field stores the outward normal in column 2. A field with
+    ``orientation_z_inward`` already stores the inward column, so it is not
+    flipped again. Both return the same direction.
+    """
+    p = np.asarray(p_fix, dtype=np.float64)
+    single = p.ndim == 1
+    frames = np.asarray(field.query(p.reshape(-1, 3))["R"], dtype=np.float64).reshape(-1, 3, 3)
+    normal = np.array(frames[:, :, 2], copy=True)
+    if not getattr(field, "orientation_z_inward", False):
+        normal = -normal
+    length = np.linalg.norm(normal, axis=1)
+    if np.any(length < 1e-9):
+        raise RuntimeError("clamp normal is zero; not sending")
+    normal = normal / length[:, None]
+    return normal[0] if single else normal
+
+
 def assert_decode_matches_clamp(
     R_base,
     nominal_xyz_base,
@@ -737,10 +757,10 @@ def assert_decode_matches_clamp(
     n_clamp_fixture=None,
     limit_deg=DECODE_CLAMP_MAX_DEG,
 ) -> float:
-    """Raise when the decode normal and the clamp normal differ by more than the limit.
+    """Raise when the decode normal and the inward clamp normal differ by more than the limit.
 
-    ``n_clamp_fixture`` is the outward normal the clamp queries at the nominal.
-    When it is omitted, the packer field supplies that normal.
+    ``n_clamp_fixture`` is that inward normal. Callers use ``clamp_inward_normal``.
+    When it is omitted, the packer field supplies it through the same helper.
     """
     T = np.asarray(T_fixture_from_base, dtype=np.float64).reshape(4, 4)
     n_dec = T[:3, :3] @ np.asarray(R_base, dtype=np.float64).reshape(3, 3)[:, 2]
@@ -751,9 +771,7 @@ def assert_decode_matches_clamp(
     if n_clamp_fixture is None:
         p = np.asarray(nominal_xyz_base, dtype=np.float64).reshape(3)
         p_fix = T[:3, :3] @ p + T[:3, 3]
-        n_clamp = np.asarray(_field_query(p_fix), dtype=np.float64).reshape(3, 3)[:, 2]
-        if getattr(_mold_field(), "orientation_z_inward", False):
-            n_clamp = -n_clamp
+        n_clamp = clamp_inward_normal(_mold_field(), p_fix)
     else:
         n_clamp = np.asarray(n_clamp_fixture, dtype=np.float64).reshape(3)
     clen = float(np.linalg.norm(n_clamp))

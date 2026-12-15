@@ -16,6 +16,7 @@ import surface.backends.hardware.launch as launch  # noqa: E402
 from surface.backends.hardware.r1rel_local import (  # noqa: E402
     _lookup_follow,
     assert_decode_matches_clamp,
+    clamp_inward_normal,
     reset_online_carry,
 )
 
@@ -216,6 +217,64 @@ def test_decode_guard_60_deg():
     n_bad = np.array([np.sin(np.deg2rad(61)), 0.0, np.cos(np.deg2rad(61))])
     with pytest.raises(RuntimeError):
         assert_decode_matches_clamp(r, np.zeros(3), eye, n_clamp_fixture=n_bad)
+
+
+class _InwardColumn:
+    """Same query as a raw field, with column 2 already flipped inward."""
+
+    orientation_z_inward = True
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def query(self, p):
+        out = dict(self._raw.query(p))
+        frames = np.array(out["R"], dtype=np.float64, copy=True).reshape(-1, 3, 3)
+        frames[:, :, 2] *= -1.0
+        out["R"] = frames.reshape(np.asarray(out["R"]).shape)
+        return out
+
+
+def test_clamp_inward_normal_agrees_for_raw_and_inward_fields():
+    from surface.field.fixb_field import FixBMoldField
+
+    raw = FixBMoldField(
+        Path(
+            "/mnt/data/umidata/ft/mold_aware_datasets/"
+            "stringer_v4_fixb/shared/fixb_field.npz"
+        )
+    )
+    point = np.asarray(raw.vertices[1000], dtype=np.float64)
+    assert np.allclose(
+        clamp_inward_normal(raw, point),
+        clamp_inward_normal(_InwardColumn(raw), point),
+        atol=1e-6,
+    )
+
+
+def test_episode39_follow_z_matches_inward_normal():
+    import zarr
+
+    from surface.field.fixb_field import FixBMoldField
+
+    field = FixBMoldField(
+        Path(
+            "/mnt/data/umidata/ft/mold_aware_datasets/"
+            "stringer_v4_fixb/shared/fixb_field.npz"
+        )
+    )
+    episode = zarr.open(
+        "/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/"
+        "r1rel_local_v2_anchor/acp_replay_buffer.zarr",
+        mode="r",
+    )["data"]["episode_39"]
+    pose = np.asarray(episode["ts_pose_fb_0"], dtype=np.float64)[::8, :3]
+    follow_z = np.asarray(episode["mold_R_follow_0"], dtype=np.float64).reshape(-1, 3, 3)[::8, :, 2]
+    inward = clamp_inward_normal(field, pose)
+    follow_z = follow_z / np.linalg.norm(follow_z, axis=1, keepdims=True)
+    dot = np.clip(np.sum(follow_z * inward, axis=1), -1.0, 1.0)
+    median = float(np.median(np.degrees(np.arccos(dot))))
+    assert median < 15.0
 
 
 def test_empty_packer_seed_on_returns_tcp():

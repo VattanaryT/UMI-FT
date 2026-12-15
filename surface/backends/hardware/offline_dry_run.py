@@ -57,6 +57,7 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
     from surface.backends.hardware.r1rel_local import (
         action21_postprocess_local,
         assert_decode_matches_clamp,
+        clamp_inward_normal,
         ingest_base_poses,
         last_decode_rotation,
         reset_online_carry,
@@ -122,7 +123,9 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
             vt[:, :3, 3] = clamped
             fired = int(np.count_nonzero(report["vt_clamp_fired"]))
             clamp_note = f"clamp fired {fired}/{len(vt)}"
-        guard = _normal_guard(runtime, se3[:3, 3], T_fix_from_base, assert_decode_matches_clamp, last_decode_rotation)
+        guard = _normal_guard(
+            runtime, se3[:3, 3], T_fix_from_base, assert_decode_matches_clamp, last_decode_rotation, clamp_inward_normal
+        )
         wrench = _wrench(src, rgb_id)
         horizon = group.create_group(f"horizon_{n}")
         horizon.attrs["source_rgb_id"] = int(rgb_id)
@@ -210,13 +213,12 @@ def _runtime(field: Path, runtime_cls, field_cls):
     return runtime_cls(field=field_cls(field), R_off=np.eye(3), run_type="r1_world_world", dry_run=True)
 
 
-def _normal_guard(runtime, tcp_xyz, T_fix_from_base, check, last_rotation) -> str:
+def _normal_guard(runtime, tcp_xyz, T_fix_from_base, check, last_rotation, inward_normal) -> str:
     rotation = last_rotation()
     if rotation is None:
         return "REFUSED follow frame missing"
     p_fix = T_fix_from_base[:3, :3] @ np.asarray(tcp_xyz, dtype=np.float64) + T_fix_from_base[:3, 3]
-    frames = np.asarray(runtime.field.query(p_fix.reshape(1, 3))["R"], dtype=np.float64)
-    normal = np.asarray(runtime._outward_normal(frames), dtype=np.float64).reshape(3)
+    normal = inward_normal(runtime.field, p_fix)
     try:
         ang = check(rotation, tcp_xyz, T_fix_from_base, normal)
     except RuntimeError as exc:
