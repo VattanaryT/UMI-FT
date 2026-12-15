@@ -65,6 +65,7 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
     print(f"[dry-run] loading {cfg['checkpoint']} on {device}")
     policy, train_cfg = load_policy_and_cfg(cfg["checkpoint"], device)
     OmegaConf.update(train_cfg, "task.dataset.dataset_path", cfg["start_dataset"], merge=False)
+    _localize_dataset(train_cfg, cfg)
     target = str(train_cfg.task.dataset._target_)
     if target.startswith("r1rel_local_dataset."):
         OmegaConf.update(
@@ -128,6 +129,40 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
         action.create_dataset("ts_virtual_targets_0", data=vt)
         print(f"[dry-run] horizon {n} rgb {rgb_id} {clamp_note} {guard}", flush=True)
     print(f"[dry-run] saved {len(chosen)} horizons")
+
+
+def _localize_dataset(train_cfg, cfg: dict) -> None:
+    """Point checkpoint paths that lived on the cluster at the local files."""
+    from omegaconf import OmegaConf
+
+    node = train_cfg.task.dataset
+    normalizer = node.get("action_normalizer_path")
+    if normalizer and not Path(str(normalizer)).is_file():
+        OmegaConf.update(train_cfg, "task.dataset.action_normalizer_path", cfg["normalizer"], merge=False)
+        print(f"[dry-run] normalizer {normalizer} -> {cfg['normalizer']}")
+    mask = node.get("long_dt_mask_path")
+    if mask and not Path(str(mask)).is_file():
+        local = _mask_by_name(Path(str(mask)).name)
+        OmegaConf.update(train_cfg, "task.dataset.long_dt_mask_path", local, merge=False)
+        print(f"[dry-run] long-dt mask {mask} -> {local}")
+    flag = node.get("pose_jump_flag_path")
+    if flag and not Path(str(flag)).is_file():
+        OmegaConf.update(train_cfg, "task.dataset.pose_jump_flag_path", None, merge=False)
+    if node.get("exclusion_stats_path"):
+        OmegaConf.update(train_cfg, "task.dataset.exclusion_stats_path", None, merge=False)
+
+
+def _mask_by_name(name: str) -> str:
+    roots = (
+        Path("/mnt/data/umidata/ft/vtevy/datasets/stringer_v4_fixb"),
+        Path("/mnt/data/umidata/ft/mold_aware_datasets/stringer_v4_fixb/shared"),
+        Path("/mnt/data/umidata/ft/vtevy/datasets/subtle_stringer_fixb/shared"),
+        Path("/mnt/data/umidata/ft/vtevy/datasets/stringer_v5_fixb/shared"),
+    )
+    hits = [root / name for root in roots if (root / name).is_file()]
+    if len(hits) != 1:
+        raise RuntimeError(f"long-dt mask {name} matched {hits}")
+    return str(hits[0])
 
 
 def _runtime(field: Path, runtime_cls, field_cls):
