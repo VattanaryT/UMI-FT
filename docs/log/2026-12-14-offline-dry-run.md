@@ -2,7 +2,7 @@
 date: 2026-12-14
 stream: hw
 branch: hw_rollout_infra
-commit: uncommitted
+commit: cd1e36f
 status: done
 artifacts:
   - /mnt/data/umidata/ft/vtevy/rollouts/dry/2026-12-15/v2_noaug_bell
