@@ -3048,7 +3048,9 @@ def main():
             env.start_saving_data_for_a_new_episode()
 
         log = None
+        log_store = None
         horizon_count = 0
+        clamp_refusal_streak = 0
         if os.environ.get("UMIFT_R1REL_LOCAL") == "1":
             from surface.backends.hardware.r1rel_local import reset_online_carry
 
@@ -4476,12 +4478,51 @@ def main():
                     Tfix = np.asarray(mold_T_fixture_from_base, dtype=np.float64)
                     p_fix = Tfix[:3, :3] @ tcp_xyz + Tfix[:3, 3]
                     n_clamp = clamp_inward_normal(mold_runtime.field, p_fix)
-                ang = assert_decode_matches_clamp(
-                    R_dec,
-                    tcp_xyz,
-                    mold_T_fixture_from_base,
-                    n_clamp,
+                from surface.backends.hardware.r1rel_guards import (
+                    field_type_name,
+                    note_clamp_refusal,
+                    obs_force_n,
+                    refusal_angle_deg,
+                    refusal_decision,
                 )
+
+                try:
+                    ang = assert_decode_matches_clamp(
+                        R_dec,
+                        tcp_xyz,
+                        mold_T_fixture_from_base,
+                        n_clamp,
+                    )
+                except RuntimeError as exc:
+                    clamp_refusal_streak += 1
+                    angle = refusal_angle_deg(exc)
+                    stop = refusal_decision(clamp_refusal_streak) == "abort"
+                    note_clamp_refusal(
+                        episode_log_path,
+                        horizon_count,
+                        angle,
+                        field_type_name(
+                            None if mold_runtime is None else mold_runtime.field
+                        ),
+                        obs_force_n(obs_raw),
+                        env.current_hardware_time_s,
+                        stop=stop,
+                    )
+                    print_yellow(
+                        f"[r1rel] clamp refusal h={horizon_count} "
+                        f"{angle if angle is not None else 'n/a'} deg. "
+                        "Holding the previous command."
+                    )
+                    if stop:
+                        print_red(
+                            "[r1rel] 3 clamp refusals; ending the episode"
+                        )
+                        ep_n_safety_stops += 1
+                        ep_safety_reasons.append("clamp_normal_abort")
+                        break
+                    time.sleep(max(0.0, execution_duration_s))
+                    continue
+                clamp_refusal_streak = 0
                 print(f"[r1rel] decode vs clamp normal {ang:.1f} deg")
                 from surface.backends.hardware.cmd_base import note_sent_targets
 
@@ -4703,6 +4744,11 @@ def main():
                 for k, v in summary.items():
                     if isinstance(v, (int, float, str, bool)) or v is None:
                         log.attrs[f"summary_{k}"] = v if v is not None else "null"
+
+        if log_store is not None:
+            log_store.close()
+            log_store = None
+            log = None
 
         print("Options:")
         print("     c: continue to next episode.")

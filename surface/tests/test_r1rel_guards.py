@@ -10,7 +10,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from surface.backends.hardware.mold_aware_runtime import MoldAwareRuntime, SafetyLimits
-from surface.backends.hardware.r1rel_guards import apply, record_abort, update
+from surface.backends.hardware.r1rel_guards import (
+    apply,
+    note_clamp_refusal,
+    record_abort,
+    refusal_decision,
+    update,
+)
 
 RUNNER = (
     Path(__file__).resolve().parents[2]
@@ -88,6 +94,34 @@ def test_flags_default_on_and_config_can_disable():
     assert "r1rel_guard_update" in text
     assert '"r1rel_max_force_n": 90.0' in text
     assert "record_abort" in text
+
+
+def test_clamp_refusal_holds_until_the_third(tmp_path):
+    import json
+
+    streak = 0
+    decisions = []
+    for horizon, angle in ((10, 70.0), (11, 80.0), (12, 87.4)):
+        streak += 1
+        decision = refusal_decision(streak)
+        decisions.append(decision)
+        note_clamp_refusal(
+            tmp_path, horizon, angle, "raw", 12.0, 1.5, stop=decision == "abort"
+        )
+    assert decisions == ["hold", "hold", "abort"]
+    assert refusal_decision(1) == "hold"
+    lines = [json.loads(line) for line in (tmp_path / "safety_aborts.jsonl").read_text().splitlines()]
+    assert lines[0]["trigger"] == "clamp_refusal"
+    assert lines[0]["horizon"] == 10
+    assert lines[0]["angle_deg"] == 70.0
+    assert lines[0]["field_type"] == "raw"
+    assert lines[2]["trigger"] == "clamp_normal_abort"
+    assert lines[2]["horizon"] == 12
+    assert lines[2]["angle_deg"] == 87.4
+    streak = 0
+    for refused in (True, False, True):
+        streak = streak + 1 if refused else 0
+    assert refusal_decision(streak) == "hold"
 
 
 def test_abort_log_writes_trigger_force_and_time(tmp_path):

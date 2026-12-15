@@ -103,6 +103,15 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
     group.attrs["source_dataset"] = cfg["start_dataset"]
     pose_base, robot_t, rgb_t = _base_streams(src, T_base_from_fix, Rotation)
     reset_online_carry()
+    from surface.backends.hardware.r1rel_guards import (
+        field_type_name,
+        note_clamp_refusal,
+        refusal_decision,
+    )
+
+    streak = 0
+    saved = 0
+    field_type = field_type_name(runtime.field)
 
     for n, (index, rgb_id) in enumerate(chosen):
         obs, _action = dataset.sampler.sample_sequence(index)
@@ -123,9 +132,18 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
             vt[:, :3, 3] = clamped
             fired = int(np.count_nonzero(report["vt_clamp_fired"]))
             clamp_note = f"clamp fired {fired}/{len(vt)}"
-        guard = _normal_guard(
+        guard, angle, refused = _normal_guard(
             runtime, se3[:3, 3], T_fix_from_base, assert_decode_matches_clamp, last_decode_rotation, clamp_inward_normal
         )
+        stop = False
+        if refused:
+            streak += 1
+            stop = refusal_decision(streak) == "abort"
+            note_clamp_refusal(ep_dir, n, angle, field_type, float("nan"), float(robot_t[robot_i]), stop=stop)
+            shown = "n/a" if angle is None else f"{angle:.1f}"
+            guard = f"HELD {shown} deg"
+        else:
+            streak = 0
         wrench = _wrench(src, rgb_id)
         horizon = group.create_group(f"horizon_{n}")
         horizon.attrs["source_rgb_id"] = int(rgb_id)
@@ -137,8 +155,15 @@ def _replay(cfg: dict, ep_dir: Path) -> None:
         action.create_dataset("wrench", data=wrench)
         action.create_dataset("ts_nominal_targets_0", data=nominal)
         action.create_dataset("ts_virtual_targets_0", data=vt)
+        saved += 1
         print(f"[dry-run] horizon {n} rgb {rgb_id} {clamp_note} {guard}", flush=True)
-    print(f"[dry-run] saved {len(chosen)} horizons")
+        if stop:
+            print("[dry-run] 3 clamp refusals; ending the episode", flush=True)
+            break
+    store = getattr(group, "store", None)
+    if store is not None and hasattr(store, "close"):
+        store.close()
+    print(f"[dry-run] saved {saved} horizons")
 
 
 def _base_streams(episode, T_base_from_fix, rotation_cls):
@@ -213,17 +238,20 @@ def _runtime(field: Path, runtime_cls, field_cls):
     return runtime_cls(field=field_cls(field), R_off=np.eye(3), run_type="r1_world_world", dry_run=True)
 
 
-def _normal_guard(runtime, tcp_xyz, T_fix_from_base, check, last_rotation, inward_normal) -> str:
+def _normal_guard(runtime, tcp_xyz, T_fix_from_base, check, last_rotation, inward_normal):
+    """Return ``(guard, angle_deg, refused)``. A refusal is held, not raised."""
+    from surface.backends.hardware.r1rel_guards import refusal_angle_deg
+
     rotation = last_rotation()
     if rotation is None:
-        return "REFUSED follow frame missing"
+        return "follow frame missing", None, True
     p_fix = T_fix_from_base[:3, :3] @ np.asarray(tcp_xyz, dtype=np.float64) + T_fix_from_base[:3, 3]
     normal = inward_normal(runtime.field, p_fix)
     try:
         ang = check(rotation, tcp_xyz, T_fix_from_base, normal)
     except RuntimeError as exc:
-        return f"REFUSED {exc}"
-    return f"normal {float(ang):.1f} deg"
+        return str(exc), refusal_angle_deg(exc), True
+    return f"normal {float(ang):.1f} deg", float(ang), False
 
 
 def _robot_index(episode, rgb_id: int) -> int:

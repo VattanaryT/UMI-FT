@@ -11,6 +11,7 @@ The force cap default is 90 N. Penetration stays 35 mm.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,8 @@ import numpy as np
 DEFAULT_MAX_FORCE_N = 90.0
 DEFAULT_PENETRATION_M = 0.035
 ABORT_LOG_NAME = "safety_aborts.jsonl"
+REFUSAL_LIMIT = 3
+_ANGLE_DEG = re.compile(r"([0-9]+(?:\.[0-9]+)?) deg")
 
 
 def _flag(config, key: str) -> bool:
@@ -74,6 +77,62 @@ def obs_force_n(obs_raw) -> float:
             continue
         return float(np.linalg.norm(wrench.reshape(-1, wrench.shape[-1])[-1, :3]))
     return float("nan")
+
+
+def field_type_name(field) -> str:
+    """``orientation_z_inward`` or ``raw``. Unknown when the field is missing."""
+    if field is None:
+        return "unknown"
+    if getattr(field, "orientation_z_inward", False):
+        return "orientation_z_inward"
+    return "raw"
+
+
+def refusal_angle_deg(exc: BaseException) -> float | None:
+    found = _ANGLE_DEG.search(str(exc))
+    if found is None:
+        return None
+    return float(found.group(1))
+
+
+def refusal_decision(streak: int) -> str:
+    """``hold`` until ``REFUSAL_LIMIT`` consecutive refusals, then ``abort``."""
+    if int(streak) >= REFUSAL_LIMIT:
+        return "abort"
+    return "hold"
+
+
+def note_clamp_refusal(
+    episode_dir,
+    horizon: int,
+    angle_deg,
+    field_type: str,
+    force_n,
+    time_s,
+    stop: bool = False,
+) -> None:
+    """Append one clamp refusal. ``stop`` is the 3-strike line that ends the episode."""
+    folder = Path(episode_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "trigger": "clamp_normal_abort" if stop else "clamp_refusal",
+        "horizon": int(horizon),
+        "angle_deg": None if angle_deg is None else float(angle_deg),
+        "field_type": str(field_type),
+        "force_n": _finite(force_n),
+        "time_s": _finite(time_s),
+    }
+    with (folder / ABORT_LOG_NAME).open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload) + "\n")
+
+
+def _finite(value):
+    if value is None:
+        return None
+    number = float(value)
+    if not np.isfinite(number):
+        return None
+    return number
 
 
 def record_abort(episode_dir, triggers, force_n, time_s) -> None:
