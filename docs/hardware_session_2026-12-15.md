@@ -47,6 +47,8 @@ Dry-run, same command plus one flag. Add `--realtime` when the viewer should upd
   surface/configs/launch_flat/v2_noaug_bell.yaml --dry-run --realtime
 ```
 
+Do not edit a launch yaml during the session. Copy it to a new name and change the copy.
+
 The four yamls, in the order to run them:
 
 1. `surface/configs/launch_flat/v2_noaug_bell.yaml` with `--preset bell`
@@ -56,6 +58,12 @@ The four yamls, in the order to run them:
 5. `surface/configs/launch_flat/v2_subtle_ft.yaml` with `--preset subtle`
 
 `v5_noaug_bell.yaml` uses `r1rel_local_v2_v5/latest.ckpt` and the v5 normalizer whose sha matches that file. The start pose is v5 episode 33, the training episode closest to the median start.
+
+Thin is a separate file, `surface/configs/launch_flat/v2_noaug_thin.yaml`, with `--preset thin`. It is the v2 noaug checkpoint on `thin_stringer_cad`. Jog to the start, then record it. The runner does not jog to that pose. The command reads the wrist and refuses if the file already exists.
+
+```bash
+/home/boeing/miniforge3/envs/pyrite/bin/python surface/tools/record_start_pose.py --out surface/configs/start_poses/thin_episode0.yaml
+```
 
 ## At the y/n prompt
 
@@ -74,7 +82,7 @@ The printer shows the run name, the checkpoint path, sha256 and mtime, the start
 - in the runner menu, `q`
 - Ctrl-C in the launch tmux
 
-A clamp-normal refusal is not a hold and not a clean abort. The check raises, that horizon is not sent, and the process exits. The last command already sent stays with the controller until the process is gone.
+A clamp-normal refusal holds. That horizon is not sent, and the arm keeps the last command. The episode ends on the third refusal in a row. The process stays up.
 
 ## Where episodes land
 

@@ -1,0 +1,69 @@
+# Copy this file to a new name if something has to change. Do not edit it in place.
+
+# Folder name under the date. The log directory must end with this name.
+run: v2_noaug_thin
+# Where this session's episodes are written. Refused if the folder already exists.
+log_dir: /mnt/data/umidata/ft/vtevy/rollouts/2026-12-15/v2_noaug_thin
+# Policy file. The launcher prints its sha256 and mtime.
+checkpoint: /mnt/data/umidata/ft/training_outputs/r1rel_local_v2/latest.ckpt
+# Thin CAD mold. Field, extrinsics, and mesh are set below.
+mold: thin_stringer_cad
+# Taught live into this file. The runner does not jog to it.
+start_pose: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/surface/configs/start_poses/thin_episode0.yaml
+# measured uses the wrist pose. commanded is refused.
+base_pose: measured
+# What to keep. zarr is the episode log. video is wrist and center cameras.
+save:
+  zarr: true
+  rgb: false
+  video: false
+  scan: false
+
+# EDIT RARELY. Leave these unless the contact behavior is being changed on purpose.
+# A change belongs in a copy of this file, not in this one.
+
+# Virtual-target clamp. lateral is mm in the surface plane. depth is mm along the normal.
+clamp:
+  enabled: true
+  lateral_mm: 1
+  depth_mm: 100
+  mode: step
+  hover_mm: null
+  accum_mm: null
+  demo_path: null
+# Use the stiffness history from the policy instead of one value.
+hist_stiffness: true
+# N/m on the two axes that are not the press.
+tangential_stiffness: 3000
+# Null leaves the policy stiffness alone.
+stiffness_floor: null
+stiffness_max: null
+# A follow frame that is not ready refuses to send. Do not seed it from the TCP.
+follow_seed_tcp: false
+follow_jump_guard: false
+follow_max_step_deg: 10
+# Null is the anchor sign rule. A number is the old rate-limited follow.
+follow_omega_deg_s: null
+packer_incremental: false
+ffs_depth: false
+# Steps of the 24-step chunk that are sent. Must be at most the checkpoint horizon.
+exec_horizon: 6
+ensemble: true
+ensemble_decay_m: 0.01
+# 2 means the chunk is played at half the training rate.
+slow_down_factor: 2
+
+# DON'T EDIT / AUTO. The launcher prints the absolute paths, the checkpoint sha256, and the normalizer sha256.
+
+# r1rel_local is the follow-frame decode. This is not a switch for tomorrow.
+mode: r1rel_local
+# Must match the sha stored in the checkpoint. The launcher refuses a mismatch.
+normalizer: /home/boeing/umi_ft_ws/worktrees/UMI-FT-surface_frames/surface/datasets/assets/normalizers/r1rel_local_v2_v4_action_pose_normalizer_3b4a0a0fe746.pkl
+# curved_thin_v5, posed into the October fixture frame.
+field: /mnt/data/umidata/ft/held_out_mold/curved_thin_v5/fixb_field.npz
+extrinsics: PyriteConfig/tasks/umift/layup_workcell_extrinsics.yaml
+# Bare CAD mesh. A post-episode scan compare uses this, not a finished layup.
+scan_ply: /mnt/data/umidata/ft/held_out_mold/curved_thin_v5/cad_mold_fixture.ply
+# Append one row to results.csv when an episode zarr finishes. Dry-runs use results_dry.csv.
+results:
+  auto_append: true
